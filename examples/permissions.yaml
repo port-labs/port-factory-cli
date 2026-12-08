@@ -1,0 +1,36 @@
+# Org-wide permissions of the shared factory blueprints. No `line`: every line uses these.
+#
+#   npx factory-cli install examples/permissions.yaml --dry-run
+#
+# An action you list replaces the fields you set on it. Fields and actions you don't list are left as they are.
+permissions:
+  _factory_work_item:
+    read:
+      roles: [Admin, Admin Readonly, Member, _factory_work_item-moderator]
+    # Lets the stage's execution identity report on the line's work items. The CLI creates service accounts as
+    # Members, which can't do this alone: grant it to a team that holds them, or to the account itself with `users`.
+    update:
+      roles: [Admin, _factory_work_item-moderator]
+      teams: [line-service-accounts]
+    register:
+      roles: [Admin, _factory_work_item-moderator]
+      teams: [line-service-accounts]
+    unregister:
+      roles: [Admin, _factory_work_item-moderator]
+      teams: [line-service-accounts]
+  _factory_line:
+    update:
+      roles: [Admin]
+      teams: [platform_team]
+  _factory_stage:
+    update:
+      roles: [Admin]
+  # Not only the factory blueprints: any blueprint, such as one that a stage's agent writes to through Port MCP. A service
+  # account that is a Member can write to it once a team that holds it has the right.
+  factory_suggestion:
+    register:
+      roles: [Admin, factory_suggestion-moderator]
+      teams: [line-service-accounts]
+    update:
+      roles: [Admin, factory_suggestion-moderator]
+      teams: [line-service-accounts]

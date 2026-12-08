@@ -1,0 +1,20 @@
+# Minimal Software Factory line with a Devin executor stage.
+# Runs use the system software_factory workflow (create_session / send_message with Port MCP).
+#
+line:
+  identifier: devin_demo
+  title: Devin demo
+  description: Single Devin stage for running a Software Factory line with the Ocean Devin integration.
+  team: [platform_team]
+  stages:
+    - identifier: implement
+      executor: devin_managed_agent
+      instructions: |
+        You are running a Port Software Factory stage. Call Port MCP get_work_item first, do the work,
+        then report_work_item with outcome success, needs_info, changes_requested, or failed before you stop.
+      executor_settings:
+        installation_id: devin
+        session: {}
+        execution_identity:
+          type: service_account
+          identifier: factory-devin@serviceaccounts.getport.io
