@@ -1,0 +1,17 @@
+# Org-wide blueprints that shared workflows read and write. No `line`: every line can use them.
+#
+#   npx factory-cli install examples/blueprints.yaml --dry-run
+#
+# The body goes to the blueprints API as is. An update replaces the whole blueprint, so list every property and
+# relation the blueprint has: the install refuses a file that leaves one out.
+blueprints:
+  factory_example_note:
+    title: Factory example note
+    icon: Blueprint
+    schema:
+      properties:
+        note:
+          type: string
+          title: Note
+      required: []
+    relations: {}

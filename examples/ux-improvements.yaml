@@ -1,0 +1,221 @@
+# UX Improvements factory line. Claude agents/environments are declared so install creates them.
+#
+# Run:
+#   npx factory-cli install examples/ux-improvements.yaml --dry-run
+#   npx factory-cli install examples/ux-improvements.yaml
+#
+# To re-export from a live org (captures exact Anthropic agent/environment config):
+#   npx factory-cli template ux_improvements -o examples/ux-improvements.yaml
+#
+# Optional: add session.vault_ids on code/merge when a GitHub MCP vault already exists in Anthropic
+# (install does not create vaults).
+
+integration:
+  installation_id: factory-workspace
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory:
+    description: Shared cloud environment for the UX improvements factory line.
+    config:
+      type: cloud
+      networking:
+        type: unrestricted
+
+agents:
+  ux-draft:
+    description: Drafts a code-grounded UX proposal for the UX improvements line.
+    system_prompt: |
+      You are a stage executor in a Port software factory line. Follow the instructions in each message
+      and report your result with the Port MCP tool report_work_item. Ground every proposal in the
+      mounted repository; never invent UI that is not in the code.
+    port_mcp: true
+
+  ux-code:
+    description: Implements UX changes and opens (or updates) pull requests for the UX improvements line.
+    system_prompt: |
+      You are a stage executor in a Port software factory line. Follow the instructions in each message
+      and report your result with the Port MCP tool report_work_item. Prefer GitHub MCP (session vault)
+      for opening and merging pull requests after git push.
+    port_mcp: true
+
+line:
+  identifier: ux_improvements
+  title: UX Improvements
+  description: >-
+    Takes a UX improvement from a drafted proposal through an agent-built PR, human mergeability
+    check, and agent merge.
+  status: active
+  max_running: 10
+  stages:
+    - identifier: draft
+      title: Draft UX proposal
+      executor: claude_managed_agent
+      agent: ux-draft
+      environment: factory
+      instructions: |
+        Draft a UX improvement proposal grounded in the current frontend code (mounted repo: https://github.com/<org>/<repo>).
+
+        Before writing the proposal:
+        1. Call get_work_item for full context.
+        2. Search/read the relevant frontend code to find the actual component(s), modal/dialog usage, and current size/props.
+        3. Base the proposal only on what exists today. Cite concrete file paths and the current size/behavior.
+
+        If the request's premise does not match the code (e.g. the target is already the desired size, or the named UI does not exist as described):
+        - Do NOT invent a fictional change.
+        - Call report_work_item with outcome needs_info, include clear questions for the requester (which widget/page/modal to change), and cite the files you checked.
+
+        When the change is real and clear, hand over ux_proposal as markdown covering: problem (as in the code), proposed change, acceptance criteria, and implementation notes with file paths.
+
+        You must call report_work_item with outcome success (and ux_proposal) or failed/needs_info before ending. Never exit without reporting.
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      checkpoints:
+        - identifier: clarify_request
+          type: human_input
+          kind: question
+          on: output
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              ux_proposal:
+                type: string
+                format: markdown
+                title: UX proposal
+                description: UX proposal grounded in current code, with file references and acceptance criteria
+            required: [ux_proposal]
+      max_tries: 3
+      timeout: 30m
+
+    - identifier: code
+      title: Implement change
+      executor: claude_managed_agent
+      agent: ux-code
+      environment: factory
+      instructions: |
+        Implement the UX improvement from the ux_proposal artifact in the repository (https://github.com/<org>/<repo>), or fix an existing pull request when this is a retry after review.
+
+        If a pr_url already exists: address review notes, PR comments, and failed checks on that pull request. Keep or update pr_url.
+
+        If there is no pr_url yet:
+        1. Implement the change from ux_proposal (verify against the current code first).
+        2. Open a pull request against <org>/<repo> with a clear description of the change. Prefer GitHub MCP (vault) for creating the PR after git push.
+
+        Screenshots are optional for now — do not fail the stage if you cannot capture real UI screenshots. If you can add before/after later, great; otherwise omit them.
+
+        Always hand over:
+        - pr_url — the pull request URL (required)
+
+        Do not invent fake screenshots or a fake PR. If you cannot open a real PR, report failed with a clear reason.
+
+        You must call report_work_item before ending.
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              pr_url:
+                type: string
+                format: url
+                title: Pull request
+                description: The pull request that implements the UX improvement
+              after_screenshot_url:
+                type: string
+                format: url
+                title: After screenshot
+                description: Optional URL of an after screenshot
+              before_screenshot_url:
+                type: string
+                format: url
+                title: Before screenshot
+                description: Optional URL of a before screenshot
+            required: [pr_url]
+      max_tries: 3
+      timeout: 2h
+
+    - identifier: review
+      title: Review mergeability
+      executor: human
+      instructions: |
+        Review the pull request at pr_url against the ux_proposal.
+
+        Confirm the PR implements the proposed change and looks mergeable.
+
+        Screenshots are optional for now — do not block mergeability solely because before/after screenshots are missing.
+
+        Set mergeable to "yes" only when the PR is approved and all required checks pass.
+
+        If it is not mergeable, set mergeable to "no" and write clear review_notes covering what to fix (PR comments, failed checks, missing approval, incorrect implementation).
+      executor_settings:
+        assignees:
+          usersQuery:
+            combinator: or
+            rules:
+              - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+              - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              mergeable:
+                type: string
+                title: Mergeable
+                description: Write "yes" only when the PR is approved and checks pass. Otherwise write "no".
+              review_notes:
+                type: string
+                format: markdown
+                title: Review notes
+                description: What to fix when the PR is not mergeable
+            required: [mergeable]
+      max_tries: 3
+
+    - identifier: merge
+      title: Merge PR
+      executor: claude_managed_agent
+      agent: ux-code
+      environment: factory
+      instructions: |
+        Merge the pull request at pr_url in the repository (https://github.com/<org>/<repo>). It was already marked mergeable (approved with all checks passing). Prefer GitHub MCP for the merge. Hand over the merge commit URL or SHA if available.
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      checkpoints:
+        - identifier: ready_to_merge
+          title: PR is mergeable
+          type: condition
+          on: input
+          expression: '.workItem.artifacts.mergeable == "yes"'
+          reject_to: code
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              merge_result:
+                type: string
+                title: Merge result
+                description: Confirmation of the merge, such as the merge commit SHA or URL
+            required: [merge_result]
+      max_tries: 3
+      timeout: 30m

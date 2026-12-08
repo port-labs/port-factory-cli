@@ -1,0 +1,39 @@
+{
+  "name": "factory-cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "CLI for installing and managing Port Software Factory lines from YAML",
+  "author": "Port Labs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/port-labs/port-factory-cli.git"
+  },
+  "homepage": "https://github.com/port-labs/port-factory-cli#readme",
+  "bugs": {
+    "url": "https://github.com/port-labs/port-factory-cli/issues"
+  },
+  "type": "module",
+  "bin": {
+    "factory-cli": "./bin/factory-cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "test": "node --import tsx --test 'src/**/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.135.0",
+    "commander": "^15.0.0",
+    "tsx": "^4.23.15",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "typescript": "^7.0.2"
+  }
+}
