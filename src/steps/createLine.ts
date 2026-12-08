@@ -6,12 +6,7 @@ import { buildLineStage } from '../executors/registry.ts';
 import type { PortClient } from '../port/client.ts';
 import type { FactorySpec, IdLookup } from '../spec.ts';
 
-/**
- * The Claude stage setting that names the org secret mounted repos (`session.resources`) clone and push with. The
- * factory's system workflow reads that secret on every try and passes it to trigger_agent as `gitAccessToken`, so a
- * rotating token is always fresh. It's a secret name, not a template; only admins can set it.
- */
-export const GIT_ACCESS_TOKEN_SETTING = 'git_access_token';
+export { GIT_ACCESS_TOKEN_SETTING } from '../executors/claude/line.ts';
 
 export type LinePayload = Record<string, unknown> & { identifier: string; stages: Record<string, unknown>[] };
 

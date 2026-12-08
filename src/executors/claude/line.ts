@@ -3,6 +3,13 @@ import { z } from 'zod';
 import type { FactorySpec, IdLookup, StageSpec } from '../../spec.ts';
 import { CLAUDE_EXECUTOR, stageAgentRef, stageEnvironmentRef } from './stages.ts';
 
+/**
+ * The Claude stage setting that names the org secret mounted repos (`session.resources`) clone and push with. The
+ * factory's system workflow reads that secret on every try and passes it to trigger_agent as `gitAccessToken`, so a
+ * rotating token is always fresh. It's a secret name, not a template; only admins can set it.
+ */
+export const GIT_ACCESS_TOKEN_SETTING = 'git_access_token';
+
 const resolve = (ref: { name: string } | { id: string } | undefined, ids: Map<string, string>) => {
 	if (!ref) {
 		return undefined;
@@ -26,6 +33,7 @@ export const buildClaudeLineStage = (
 		executor_settings,
 		...rest
 	} = stage;
+	const gitAccessToken = spec.github?.token_secret;
 	return {
 		...rest,
 		executor_settings: {
@@ -34,6 +42,10 @@ export const buildClaudeLineStage = (
 			environment_id: resolve(stageEnvironmentRef(stage, spec), ids.environments),
 			installation_id: installation_id ?? executor_settings?.installation_id ?? installationId,
 			...(session !== undefined && { session }),
+			...(gitAccessToken !== undefined &&
+				executor_settings?.[GIT_ACCESS_TOKEN_SETTING] === undefined && {
+					[GIT_ACCESS_TOKEN_SETTING]: gitAccessToken,
+				}),
 		},
 	};
 };
