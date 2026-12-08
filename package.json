@@ -17,6 +17,10 @@
   "bin": {
     "factory-cli": "./bin/factory-cli.js"
   },
+  "files": [
+    "src/",
+    "!src/**/*.test.ts"
+  ],
   "engines": {
     "node": ">=22"
   },

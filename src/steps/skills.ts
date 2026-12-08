@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
@@ -39,11 +39,26 @@ export type Skill = { folder: string; entity: SkillEntity; skipped: string[] };
 export type SkillPlan = Skill & { action: 'create' | 'update' | 'unchanged'; changed: string[] };
 
 /** Tracked files only, so a local run publishes what CI publishes from the commit, never a stray file. */
-const trackedFiles = (folder: string): string[] =>
-	execFileSync('git', ['-C', folder, 'ls-files', '-z', '--', '.'], { encoding: 'utf8' })
+const trackedFiles = (folderPath: string, folder: string): string[] => {
+	const result = spawnSync('git', ['-C', folder, 'ls-files', '-z', '--', '.'], { encoding: 'utf8' });
+	if (result.error) {
+		throw new Error(`${folderPath}: failed to list git-tracked files: ${result.error.message}`);
+	}
+	if (result.status !== 0) {
+		const stderr = result.stderr ?? '';
+		if (/not a git repository/i.test(stderr)) {
+			throw new Error(
+				`${folderPath}: not inside a git repository (install-skills publishes git-tracked files only)`,
+			);
+		}
+		const detail = stderr.trim() || `git exited with status ${String(result.status)}`;
+		throw new Error(`${folderPath}: failed to list git-tracked files: ${detail}`);
+	}
+	return (result.stdout ?? '')
 		.split('\0')
 		.filter((path) => path !== '' && existsSync(join(folder, path)))
 		.sort();
+};
 
 const parseSkillMd = (path: string): { frontmatter: Record<string, unknown>; body: string } => {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(readFileSync(path, 'utf8'));
@@ -66,7 +81,7 @@ const parseSkillMd = (path: string): { frontmatter: Record<string, unknown>; bod
 export const loadSkill = (folderPath: string): Skill => {
 	const folder = resolve(folderPath);
 	const skillMd = join(folder, 'SKILL.md');
-	const tracked = existsSync(folder) ? trackedFiles(folder) : [];
+	const tracked = existsSync(folder) ? trackedFiles(folderPath, folder) : [];
 	if (!tracked.includes('SKILL.md')) {
 		throw new Error(`${folderPath}: no SKILL.md tracked by git (git add it)`);
 	}

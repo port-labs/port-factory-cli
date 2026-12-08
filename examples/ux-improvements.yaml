@@ -56,6 +56,10 @@ line:
       executor: claude_managed_agent
       agent: ux-draft
       environment: factory
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-ux@serviceaccounts.getport.io
       instructions: |
         Draft a UX improvement proposal grounded in the current frontend code (mounted repo: https://github.com/<org>/<repo>).
 
@@ -105,6 +109,10 @@ line:
       executor: claude_managed_agent
       agent: ux-code
       environment: factory
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-ux@serviceaccounts.getport.io
       instructions: |
         Implement the UX improvement from the ux_proposal artifact in the repository (https://github.com/<org>/<repo>), or fix an existing pull request when this is a retry after review.
 
@@ -194,6 +202,10 @@ line:
       executor: claude_managed_agent
       agent: ux-code
       environment: factory
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-ux@serviceaccounts.getport.io
       instructions: |
         Merge the pull request at pr_url in the repository (https://github.com/<org>/<repo>). It was already marked mergeable (approved with all checks passing). Prefer GitHub MCP for the merge. Hand over the merge commit URL or SHA if available.
       session:
