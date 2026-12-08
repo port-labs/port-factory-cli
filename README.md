@@ -8,7 +8,7 @@ Install and manage Port Software Factory lines from YAML.
 
 ## Quick start
 
-Requires Node.js 22+. `factory-cli` is not yet published to the npm registry, so run from GitHub directly unless working inside a cloned repo.
+Requires Node.js 22+.
 
 **Without cloning:**
 
@@ -24,7 +24,7 @@ npm install -g github:port-labs/port-factory-cli
 factory-cli install path/to/line.yaml
 ```
 
-**From a cloned repo** (`npx factory-cli` only works inside a cloned checkout):
+**From a cloned repo:**
 
 ```bash
 git clone https://github.com/port-labs/port-factory-cli.git
