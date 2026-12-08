@@ -83,6 +83,26 @@ test('an invalid skill folder throws before anything is published', async () => 
 	}
 });
 
+test('a skill folder outside a git repository throws a clean user-facing error', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'skills-non-git-'));
+	const folder = join(root, 'rolling-wave');
+	await mkdir(folder, { recursive: true });
+	await writeFile(join(folder, 'SKILL.md'), SKILL_MD);
+	try {
+		assert.throws(
+			() => loadSkill(folder),
+			(error: unknown) => {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /not inside a git repository/);
+				assert.doesNotMatch(error.message, /git -C|ls-files|fatal:/);
+				return true;
+			},
+		);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
 test('changes name each differing field and file, and nothing for an identical entity', async () => {
 	const { root, folder } = await repoWithSkill({ 'SKILL.md': SKILL_MD, 'PORT.md': 'port' });
 	try {

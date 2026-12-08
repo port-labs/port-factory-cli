@@ -17,6 +17,13 @@
   "bin": {
     "factory-cli": "./bin/factory-cli.js"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22"
   },

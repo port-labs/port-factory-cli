@@ -39,11 +39,27 @@ export type Skill = { folder: string; entity: SkillEntity; skipped: string[] };
 export type SkillPlan = Skill & { action: 'create' | 'update' | 'unchanged'; changed: string[] };
 
 /** Tracked files only, so a local run publishes what CI publishes from the commit, never a stray file. */
-const trackedFiles = (folder: string): string[] =>
-	execFileSync('git', ['-C', folder, 'ls-files', '-z', '--', '.'], { encoding: 'utf8' })
-		.split('\0')
-		.filter((path) => path !== '' && existsSync(join(folder, path)))
-		.sort();
+const trackedFiles = (folderPath: string, folder: string): string[] => {
+	try {
+		return execFileSync('git', ['-C', folder, 'ls-files', '-z', '--', '.'], {
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+		})
+			.split('\0')
+			.filter((path) => path !== '' && existsSync(join(folder, path)))
+			.sort();
+	} catch (error) {
+		const stderr =
+			typeof error === 'object' && error !== null && 'stderr' in error ? String(error.stderr) : '';
+		if (/not a git repository/i.test(stderr)) {
+			throw new Error(
+				`${folderPath}: not inside a git repository (install-skills publishes git-tracked files only)`,
+			);
+		}
+		const detail = stderr.trim() || (error instanceof Error ? error.message : String(error));
+		throw new Error(`${folderPath}: failed to list git-tracked files: ${detail}`);
+	}
+};
 
 const parseSkillMd = (path: string): { frontmatter: Record<string, unknown>; body: string } => {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(readFileSync(path, 'utf8'));
@@ -66,7 +82,7 @@ const parseSkillMd = (path: string): { frontmatter: Record<string, unknown>; bod
 export const loadSkill = (folderPath: string): Skill => {
 	const folder = resolve(folderPath);
 	const skillMd = join(folder, 'SKILL.md');
-	const tracked = existsSync(folder) ? trackedFiles(folder) : [];
+	const tracked = existsSync(folder) ? trackedFiles(folderPath, folder) : [];
 	if (!tracked.includes('SKILL.md')) {
 		throw new Error(`${folderPath}: no SKILL.md tracked by git (git add it)`);
 	}

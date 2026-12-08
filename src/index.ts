@@ -343,12 +343,12 @@ const template = async (lineIdentifier: string, options: { output?: string }) =>
 
 const validateDevinPortMcp = async (file: string) => {
 	const spec = await loadSpec(file);
-	const config = loadConfig({ spec });
-	const port = new PortClient(config.portApiUrl, config.portClientId, config.portClientSecret);
 	if (!validateCommandActive('devin-port-mcp', spec)) {
 		console.log('No Devin stages or enablePortMcp workflow nodes; Port MCP preflight is not required for this file.');
 		return;
 	}
+	const config = loadConfig({ executors: ['devin'] });
+	const port = new PortClient(config.portApiUrl, config.portClientId, config.portClientSecret);
 	const ctx = { port, spec, portMcpUrl: config.portMcpUrl };
 	const result = await runValidateCommandPreflight('devin-port-mcp', ctx);
 	if (result === undefined) {
