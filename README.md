@@ -174,7 +174,7 @@ line:                                  # the Software Factory line spec (omit fo
 
 - **Declared agents** (under `agents`) are created, or updated when an agent with that name exists, so the file stays the source of truth.
 - **Port MCP** is recognized by its URL: a server you declare in `config.mcp_servers` with the Port MCP URL keeps its name, and isn't added a second time. A `mcp_toolset` you declare for it replaces the always-allowed one, so you can allow only some tools.
-- **Workflows** are created, or replaced with `PUT` when they exist, before the line, and get `allowAnyoneToViewRuns: true` unless they set it. `${PORT_API_URL}` in any string is replaced with the org's API URL, since `{{ }}` belongs to workflow templates. A factory workflow takes the inputs `work_item`, `stage_run` and `prompt`, and must report its own result to `${PORT_API_URL}/v1/factory/work-items/<work_item>/report`. Port signs that call, so it needs no authorization header. See `bug_reproduce` in the example.
+- **Workflows** are created, or replaced with `PUT` when they exist, before the line, and get `allowAnyoneToViewRuns: true` unless they set it. `${PORT_API_URL}` in any string is replaced with the org's API URL, since `{{ }}` belongs to workflow templates. A factory workflow takes the inputs `work_item`, `stage_run` and `prompt`, and must report its own result to `${PORT_API_URL}/v1/factory/work-items/<work_item>/report`. Port signs that call, so it needs no authorization header. See the `workflows` section above for the structure.
 - **Shared files** omit `line` (and agents / environments / intake). `install` then only upserts the `blueprints` and `workflows` and applies the `permissions` of the file, which is useful for org-wide things that every factory line relies on. See "Blueprints" and "Permissions".
 - **Skills** must exist as `_ai_skill` entities in the org. The CLI checks them before it changes anything and stops if a skill is missing. If the org has no `_ai_skill` blueprint, it only warns and continues. They're stored in the agent's metadata as `port_skills` (comma-separated, at most 512 characters). They don't change the agent's prompt or what it can load through Port MCP.
 - **Referenced but not declared** agents and environments are reused when one with that name exists in Anthropic, and otherwise created with the defaults (the default model, Port MCP and a generic system prompt).
@@ -312,7 +312,20 @@ npx factory-cli install examples/permissions.yaml
 - **Any blueprint:** the key is a blueprint identifier, not only a `_factory_*` one. The blueprint must exist when the permissions are applied. A blueprint that the same file creates under `blueprints` is fine: it is created first, and its permissions are read and applied right after. A blueprint that is in neither the org nor the file stops the install before it changes anything. Permissions of another file's blueprint need that file installed first.
 - **Admin only:** changing blueprint permissions needs the org admin credentials the CLI already uses.
 
-See [examples/bug-line.yaml](examples/bug-line.yaml) for a full line, [examples/permissions.yaml](examples/permissions.yaml) for permissions and [examples/blueprints.yaml](examples/blueprints.yaml) for blueprints.
+## Examples
+
+Primary line templates (safe to install side by side in the same org):
+
+- [examples/bug-line.yaml](examples/bug-line.yaml): **Bug Resolution** (`triage` -> `fix` -> `review`), with clarifying questions during triage, regression-test-first PR fixes, and human approval before completion.
+- [examples/vulnerability-line.yaml](examples/vulnerability-line.yaml): **Vulnerability Remediation** (`assess` -> `remediate` -> `security_review`), tailored for CVEs, dependency upgrades, and security patches.
+- [examples/feature-line.yaml](examples/feature-line.yaml): **Feature Delivery** (`plan` -> `implement` -> `review`), gating on human plan approval before the builder writes code.
+
+Additional examples:
+
+- [examples/permissions.yaml](examples/permissions.yaml): org-wide factory blueprint permissions for service accounts.
+- [examples/blueprints.yaml](examples/blueprints.yaml): shared org-wide blueprints for custom workflows.
+- [examples/devin-line.yaml](examples/devin-line.yaml): minimal Devin-executor line.
+- [examples/ux-improvements.yaml](examples/ux-improvements.yaml): UX proposal and PR workflow example.
 
 ## License
 
