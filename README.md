@@ -8,21 +8,32 @@ Install and manage Port Software Factory lines from YAML.
 
 ## Quick start
 
-Requires Node.js 22+.
+Requires Node.js 22+. `factory-cli` is not yet published to the npm registry, so run from GitHub directly unless working inside a cloned repo.
+
+**Without cloning:**
+
+```bash
+export PORT_CLIENT_ID=... PORT_CLIENT_SECRET=...
+export ANTHROPIC_API_KEY=sk-ant-...
+
+# Run directly from GitHub
+npx github:port-labs/port-factory-cli install path/to/line.yaml --dry-run
+
+# Or install globally from GitHub, then run `factory-cli` anywhere
+npm install -g github:port-labs/port-factory-cli
+factory-cli install path/to/line.yaml
+```
+
+**From a cloned repo** (`npx factory-cli` only works inside a cloned checkout):
 
 ```bash
 git clone https://github.com/port-labs/port-factory-cli.git
 cd port-factory-cli
 npm ci
 
-export PORT_CLIENT_ID=... PORT_CLIENT_SECRET=...
-export ANTHROPIC_API_KEY=sk-ant-...
-
 npx factory-cli install examples/bug-line.yaml --dry-run
 npx factory-cli install examples/bug-line.yaml
 ```
-
-Or run directly from GitHub: `npx github:port-labs/port-factory-cli --help`.
 
 The CLI does not read `.env` files automatically. Pass one via Node's `--env-file`:
 
@@ -37,6 +48,8 @@ node --env-file=.env bin/factory-cli.js install examples/bug-line.yaml --dry-run
 - **Devin stages:** Lines using `devin_managed_agent` stages or `enablePortMcp` workflow nodes need a Devin Ocean integration (with actions processing enabled) and Port MCP configured in Devin Customize with `Authorization` set to `Bearer ${MCP_PORT_TOKEN}`.
 
 ## Commands
+
+Run commands with `npx github:port-labs/port-factory-cli <command>` (without cloning), `factory-cli <command>` (after `npm install -g github:port-labs/port-factory-cli`), or `npx factory-cli <command>` (inside a cloned repo).
 
 | Command | Flags | Description |
 | --- | --- | --- |
