@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
@@ -40,25 +40,24 @@ export type SkillPlan = Skill & { action: 'create' | 'update' | 'unchanged'; cha
 
 /** Tracked files only, so a local run publishes what CI publishes from the commit, never a stray file. */
 const trackedFiles = (folderPath: string, folder: string): string[] => {
-	try {
-		return execFileSync('git', ['-C', folder, 'ls-files', '-z', '--', '.'], {
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'pipe'],
-		})
-			.split('\0')
-			.filter((path) => path !== '' && existsSync(join(folder, path)))
-			.sort();
-	} catch (error) {
-		const stderr =
-			typeof error === 'object' && error !== null && 'stderr' in error ? String(error.stderr) : '';
+	const result = spawnSync('git', ['-C', folder, 'ls-files', '-z', '--', '.'], { encoding: 'utf8' });
+	if (result.error) {
+		throw new Error(`${folderPath}: failed to list git-tracked files: ${result.error.message}`);
+	}
+	if (result.status !== 0) {
+		const stderr = result.stderr ?? '';
 		if (/not a git repository/i.test(stderr)) {
 			throw new Error(
 				`${folderPath}: not inside a git repository (install-skills publishes git-tracked files only)`,
 			);
 		}
-		const detail = stderr.trim() || (error instanceof Error ? error.message : String(error));
+		const detail = stderr.trim() || `git exited with status ${String(result.status)}`;
 		throw new Error(`${folderPath}: failed to list git-tracked files: ${detail}`);
 	}
+	return (result.stdout ?? '')
+		.split('\0')
+		.filter((path) => path !== '' && existsSync(join(folder, path)))
+		.sort();
 };
 
 const parseSkillMd = (path: string): { frontmatter: Record<string, unknown>; body: string } => {

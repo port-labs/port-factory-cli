@@ -347,7 +347,7 @@ const validateDevinPortMcp = async (file: string) => {
 		console.log('No Devin stages or enablePortMcp workflow nodes; Port MCP preflight is not required for this file.');
 		return;
 	}
-	const config = loadConfig({ executors: ['devin'] });
+	const config = loadPortConfig();
 	const port = new PortClient(config.portApiUrl, config.portClientId, config.portClientSecret);
 	const ctx = { port, spec, portMcpUrl: config.portMcpUrl };
 	const result = await runValidateCommandPreflight('devin-port-mcp', ctx);
