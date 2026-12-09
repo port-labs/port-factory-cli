@@ -8,7 +8,8 @@ permissions:
     read:
       roles: [Admin, Admin Readonly, Member, _factory_work_item-moderator]
     # Lets the stage's execution identity report on the line's work items. The CLI creates service accounts as
-    # Members, which can't do this alone: grant it to a team that holds them, or to the account itself with `users`.
+    # Members, which can't do this alone: grant it to a team that holds them, or to the account itself with `users`
+    # (for example, `users: [factory-bot@serviceaccounts.getport.io]`).
     update:
       roles: [Admin, _factory_work_item-moderator]
       teams: [line-service-accounts]
