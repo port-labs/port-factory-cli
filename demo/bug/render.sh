@@ -33,7 +33,7 @@ rep(I+"1. Check out the pull request's branch and read the rejection feedback an
     I+"1. Check out the pull request's branch and read the rejection feedback and PR comments via GitHub MCP (github_pull_request_read). Feedback from a `/port <feedback>` comment on the pull request arrives as the rejection reason of the previous try.\n"
     +I+"2. Address each point on that branch, re-run verification checks, commit, and push. Keep the pull request a draft.\n")
 rep(I+"4. If the PR was closed without merging",
-    I+"4. After pushing, post one comment on the pull request's conversation via github_add_issue_comment that starts with `Port agent:` and lists what you changed with the short commit SHA. This comment tells Port the feedback was handled; never skip it.\n"
+    I+"4. After pushing, post one comment on the pull request that starts with `Port agent:` (github_add_issue_comment, or a COMMENT review via github_pull_request_review_write when that tool isn't available) and lists what you changed with the short commit SHA. This comment tells Port the feedback was handled; never skip it.\n"
     +I+"5. If the PR was closed without merging")
 rep(I+"5. Commit, push, and open a pull request via GitHub MCP (github_create_pull_request) summarizing the root cause, fix, and verification.\n",
     I+"5. Commit, push, and open a draft pull request via GitHub MCP (github_create_pull_request with draft: true) summarizing the root cause, fix, and verification. End the description with: \"Comment `/port <feedback>` to send this back to the agent, or mark it Ready for review to move on to release approval.\"\n"

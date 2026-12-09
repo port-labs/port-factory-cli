@@ -151,7 +151,7 @@ line:
         1. Check out the pull request's branch and read the rejection feedback and PR comments via GitHub MCP (github_pull_request_read). Feedback from a `/port <feedback>` comment on the pull request arrives as the rejection reason of the previous try.
         2. Address each point on that branch, re-run verification checks, commit, and push. Keep the pull request a draft.
         3. Reply to each review thread you acted on via github_add_reply_to_pull_request_comment with what changed and the short commit SHA.
-        4. After pushing, post one comment on the pull request's conversation via github_add_issue_comment that starts with `Port agent:` and lists what you changed with the short commit SHA. This comment tells Port the feedback was handled; never skip it.
+        4. After pushing, post one comment on the pull request that starts with `Port agent:` (github_add_issue_comment, or a COMMENT review via github_pull_request_review_write when that tool isn't available) and lists what you changed with the short commit SHA. This comment tells Port the feedback was handled; never skip it.
         5. If the PR was closed without merging, do not open a duplicate; report failed with that reason.
 
         If there is no pr_url yet:
