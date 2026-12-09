@@ -1,5 +1,5 @@
 # Bug Resolution factory line: takes a bug report from code-grounded triage through a
-# regression-tested fix pull request and human review.
+# regression-tested fix pull request, human approval, and automated merge.
 #
 # Quick start:
 #   npx factory-cli install examples/bug-line.yaml --dry-run
@@ -7,9 +7,9 @@
 #
 # Before installing:
 #   1. Replace https://github.com/<org>/<repo> with your repository URL.
-#   2. Replace platform_team with your Port team identifier (line ownership and review approvals).
+#   2. Replace platform_team with your Port team identifier (line ownership and release approvals).
 #   3. Uncomment `github:` with your org's GitHub token secret to enable GitHub MCP for PRs
-#      and automatic `git_access_token` injection for mounted repositories.
+#      and merging, plus automatic `git_access_token` injection for mounted repositories.
 #   4. Grant factory-bot@serviceaccounts.getport.io update access on _factory_work_item
 #      (see examples/permissions.yaml, or set role: Admin below for a quick POC).
 #   5. Optional: uncomment `intake:` to file matching Jira bugs onto this line automatically.
@@ -28,8 +28,8 @@ service_accounts:
     # examples/permissions.yaml, or set role: Admin for a quick POC.
     role: Member
 
-# Optional: enables GitHub MCP tools for opening and updating pull requests, and injects
-# git_access_token on Claude stages so mounted repositories clone and push with Port's
+# Optional: enables GitHub MCP tools for opening, updating, and merging pull requests, and
+# injects git_access_token on Claude stages so mounted repositories clone and push with Port's
 # rotating GitHub app token.
 # github:
 #   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
@@ -62,6 +62,18 @@ agents:
       results. Always finish by calling report_work_item with your outcome and structured artifacts.
     port_mcp: true
 
+  bug-releaser:
+    description: Verifies an approved bug-fix pull request is ready and merges it via GitHub MCP.
+    system_prompt: |
+      You are a release agent merging human-approved pull requests in a Port Software Factory line.
+
+      Call get_work_item first, inspect the pull request via GitHub MCP tools to confirm it is
+      open, conflict-free, and passing checks, then merge it. Never modify code or force-merge a
+      pull request with failing checks or conflicts.
+
+      Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
 # Optional: file matching Jira bugs onto this line automatically.
 # Keep intake queries disjoint across lines so each issue maps to one line.
 # intake:
@@ -75,8 +87,8 @@ line:
   identifier: bug
   title: Bug Resolution
   description: >-
-    Takes a bug report from code-grounded triage through a regression-tested fix pull request
-    and human review.
+    Takes a bug report from code-grounded triage through a regression-tested fix pull request,
+    human approval, and automated merge.
   status: active
   max_running: 10
   team: [platform_team]
@@ -204,11 +216,24 @@ line:
       max_tries: 3
       timeout: 1h
 
-    - identifier: review
-      title: Review
-      description: A reviewer inspects the pull request and approves the fix, or rejects with feedback to send it back to Fix.
-      executor: none
-      executor_settings: {}
+    - identifier: release
+      title: Release
+      description: Waits for human approval of the pull request, then verifies checks and merges it via GitHub MCP.
+      executor: claude_managed_agent
+      agent: bug-releaser
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-bot@serviceaccounts.getport.io
+      instructions: |
+        Merge the approved bug-fix pull request at {{ .workItem.artifacts.pr_url }} in https://github.com/<org>/<repo>.
+
+        1. Call get_work_item to confirm the latest pr_url and approval state.
+        2. Inspect the pull request via GitHub MCP (github_pull_request_read) to verify it is open, mergeable, and checks pass.
+        3. If the pull request is already merged, report success with its merge commit SHA or URL.
+        4. If the pull request has failing checks, merge conflicts, or was closed without merging, report failed with a clear reason instead of force-merging.
+        5. Merge the pull request via GitHub MCP (github_merge_pull_request) and call report_work_item with outcome success and:
+           - merge_result: merge commit SHA or URL confirming the merge (required)
       checkpoints:
         - identifier: approve_fix
           type: human_input
@@ -220,7 +245,7 @@ line:
           notify:
             email: true
           message: |
-            Review the pull request for **{{ .workItem.title }}**.
+            Review the pull request for **{{ .workItem.title }}** before merging.
 
             - **Severity:** {{ .workItem.artifacts.severity }}
             - **Pull request:** {{ .workItem.artifacts.pr_url }}
@@ -231,7 +256,18 @@ line:
             ### Verification
             {{ .workItem.artifacts.verification }}
 
-            Approve once the fix looks good, or reject with feedback to send it back to Fix.
+            Approve to merge this pull request, or reject with feedback to send it back to Fix.
           show_artifacts: []
           reject_to: fix
-      max_tries: 3
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              merge_result:
+                type: string
+                title: Merge result
+                description: Merge commit SHA or URL confirming the pull request was merged
+            required: [merge_result]
+      max_tries: 2
+      timeout: 15m

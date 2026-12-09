@@ -25,7 +25,7 @@ test('examples/bug-line.yaml declares agents, execution_identity, and valid stag
 	assert.equal(spec.line.identifier, 'bug');
 	assert.deepEqual(
 		spec.line.stages.map((stage) => stage.identifier),
-		['triage', 'fix', 'review'],
+		['triage', 'fix', 'release'],
 	);
 
 	const priorStageIds = new Set<string>();

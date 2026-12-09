@@ -245,7 +245,7 @@ permissions:
 
 ## Examples
 
-- [examples/bug-line.yaml](examples/bug-line.yaml) - Bug resolution line (`triage` -> `fix` -> `review`) with clarifying questions, regression-test-first PRs, and human review
+- [examples/bug-line.yaml](examples/bug-line.yaml) - Bug resolution line (`triage` -> `fix` -> `release`) with clarifying questions, regression-test-first PRs, and human approval before merge
 - [examples/devin-line.yaml](examples/devin-line.yaml) - Minimal Devin line
 - [examples/ux-improvements.yaml](examples/ux-improvements.yaml) - Multi-stage Claude line
 - [examples/blueprints.yaml](examples/blueprints.yaml) - Shared org-wide blueprints
