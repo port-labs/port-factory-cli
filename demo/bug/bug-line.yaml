@@ -1,4 +1,5 @@
 # GENERATED from port-labs/port-factory-cli examples/bug-line.yaml @ 59e49b8 (PR #6). Overlay: <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-bug-bot; github token_secret ACME_DESK_GIT_TOKEN.
+# Overlay (intake): Jira label factory-bug + status In Progress.
 # Regenerate with ./render.sh; never edit by hand.
 # Bug Resolution line (triage -> fix -> release).
 # Replace port-demo/acme-desk and platform_team before installing:
@@ -61,11 +62,13 @@ agents:
       Always finish by calling report_work_item with your outcome and structured artifacts.
     port_mcp: true
 
-# Optional: auto-file matching Jira bugs onto this line
-# intake:
-#   - type: jira
-#     query: .fields.issuetype.name == "Bug" and any(.fields.labels[]?; . == "factory")
-#     jql: issuetype = Bug AND labels = factory
+# Jira intake: move a DEMO issue to "In Progress" with label factory-bug to file it on this line (one label per line).
+intake:
+  - type: jira
+    installation_id: jira
+    query: '.fields.project.key == "DEMO" and any(.fields.labels[]?; . == "factory-bug") and .fields.status.name == "In Progress"'
+    jql: 'project = DEMO AND labels = factory-bug AND status = "In Progress"'
+    source_url: '"https://getport.atlassian.net/browse/" + .key'
 
 line:
   identifier: bug

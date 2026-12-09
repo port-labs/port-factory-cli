@@ -1,4 +1,5 @@
 # GENERATED from port-labs/port-factory-cli examples/feature-line.yaml @ 775aa54 (PR #4). Overlay: line ticket "Idea to Production" with stages plan/execute/release; release = Port approval then feature-releaser merges (as in PR #6 bug-line.yaml); Kevin's agents feature-planner/feature-builder plus feature-releaser; stage execute titled Build; <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-ticket-bot; github token_secret ACME_DESK_GIT_TOKEN.
+# Overlay (intake): Jira label factory-idea + status In Progress.
 # Regenerate with ./render.sh; never edit by hand.
 # Feature Delivery factory line: turns a feature request into a human-approved implementation
 # plan, an agent-built pull request with tests, and a reviewed change ready to merge.
@@ -75,13 +76,13 @@ github:
   mcp: {}
 
 # Optional: file matching Jira feature tickets onto this line automatically.
-# Keep intake queries mutually exclusive across lines so each issue maps to one line.
-# intake:
-#   - type: jira
-#     query: (.fields.issuetype.name == "Story" or .fields.issuetype.name == "Feature") and any(.fields.labels[]?; . == "factory")
-#     jql: issuetype in (Story, Feature) AND labels = factory
-#     # installation_id: jira  # required only when the org has multiple Jira integrations
-#     # source_url: '"https://my-site.atlassian.net/browse/" + .key'  # needed when .self uses api.atlassian.com
+# Jira intake: move a DEMO issue to "In Progress" with label factory-idea to file it on this line (one label per line).
+intake:
+  - type: jira
+    installation_id: jira
+    query: '.fields.project.key == "DEMO" and any(.fields.labels[]?; . == "factory-idea") and .fields.status.name == "In Progress"'
+    jql: 'project = DEMO AND labels = factory-idea AND status = "In Progress"'
+    source_url: '"https://getport.atlassian.net/browse/" + .key'
 
 line:
   identifier: ticket

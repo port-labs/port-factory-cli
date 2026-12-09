@@ -72,3 +72,5 @@ rep("""          expression: '(.workItem.artifacts.pr_url // "") | startswith("h
 open(p,'w').write(s)
 P
 grep -q 'identifier: pr_review' "$out"
+# Overlay (intake): Jira label factory-bug + status "In Progress" files the issue on this line.
+python3 "$here/../_shared/intake.py" "$here/bug-line.yaml" factory-bug

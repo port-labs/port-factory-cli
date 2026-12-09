@@ -1,4 +1,5 @@
 # GENERATED from support-line.template.yaml by render.sh. Overlay: <org>/<repo> -> port-demo/acme-desk; owner/reviewers support_team; service account acme-support-bot; github token_secret ACME_DESK_GIT_TOKEN.
+# Overlay (intake): Jira label factory-support + status In Progress.
 # Regenerate with ./render.sh; never edit by hand.
 # Support Escalations factory line (triage -> resolve -> close): triages an escalated customer ticket, fixes the
 # product with a small pull request, and closes the ticket with the final reply once the support lead merges the fix.
@@ -62,6 +63,14 @@ service_accounts:
 github:
   token_secret: ACME_DESK_GIT_TOKEN
   mcp: {}
+
+# Jira intake: move a DEMO issue to "In Progress" with label factory-support to file it on this line (one label per line).
+intake:
+  - type: jira
+    installation_id: jira
+    query: '.fields.project.key == "DEMO" and any(.fields.labels[]?; . == "factory-support") and .fields.status.name == "In Progress"'
+    jql: 'project = DEMO AND labels = factory-support AND status = "In Progress"'
+    source_url: '"https://getport.atlassian.net/browse/" + .key'
 
 line:
   identifier: support

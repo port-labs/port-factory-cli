@@ -33,6 +33,14 @@ github:
   token_secret: ACME_DESK_GIT_TOKEN
   mcp: {}
 
+# Jira intake: move a DEMO issue to "In Progress" with label factory-cloud to file it on this line (one label per line).
+intake:
+  - type: jira
+    installation_id: jira
+    query: '.fields.project.key == "DEMO" and any(.fields.labels[]?; . == "factory-cloud") and .fields.status.name == "In Progress"'
+    jql: 'project = DEMO AND labels = factory-cloud AND status = "In Progress"'
+    source_url: '"https://getport.atlassian.net/browse/" + .key'
+
 line:
   identifier: cloud_provisioning
   title: Cloud Provisioning

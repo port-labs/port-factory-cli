@@ -97,3 +97,5 @@ s = s[:i] + """    - identifier: release
 open(p,'w').write(s)
 P
 grep -q '^  identifier: ticket$' "$out"; ! grep -v '^#' "$out" | grep -q '<org>\|platform_team\|pr-releaser\|spec-writer'
+# Overlay (intake): Jira label factory-idea + status "In Progress" files the issue on this line.
+python3 "$here/../_shared/intake.py" "$here/ticket-line.yaml" factory-idea
