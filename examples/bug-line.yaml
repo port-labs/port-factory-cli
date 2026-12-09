@@ -1,36 +1,20 @@
-# Bug Resolution factory line: takes a bug report from code-grounded triage through a
-# regression-tested fix pull request, human approval, and automated merge.
-#
-# Quick start:
+# Bug Resolution line (triage -> fix -> release).
+# Replace <org>/<repo> and platform_team before installing:
 #   npx factory-cli install examples/bug-line.yaml --dry-run
-#   npx factory-cli install examples/bug-line.yaml
-#
-# Before installing:
-#   1. Replace https://github.com/<org>/<repo> with your repository URL.
-#   2. Replace platform_team with your Port team identifier (line ownership and release approvals).
-#   3. Uncomment `github:` with your org's GitHub token secret to enable GitHub MCP for PRs
-#      and merging, plus automatic `git_access_token` injection for mounted repositories.
-#   4. Grant factory-bot@serviceaccounts.getport.io update access on _factory_work_item
-#      (see examples/permissions.yaml, or set role: Admin below for a quick POC).
-#   5. Optional: uncomment `intake:` to file matching Jira bugs onto this line automatically.
 
 defaults:
   model: claude-sonnet-5-5
   environment: factory
 
 environments:
-  factory: {} # Anthropic cloud environment with unrestricted networking
+  factory: {}
 
 service_accounts:
   factory-bot@serviceaccounts.getport.io:
     title: Factory Bot
-    # Least-privileged default. Grant _factory_work_item update permissions via
-    # examples/permissions.yaml, or set role: Admin for a quick POC.
-    role: Member
+    role: Member # grant _factory_work_item update access (examples/permissions.yaml) or set role: Admin
 
-# Optional: enables GitHub MCP tools for opening, updating, and merging pull requests, and
-# injects git_access_token on Claude stages so mounted repositories clone and push with Port's
-# rotating GitHub app token.
+# Optional: GitHub MCP (PRs & merge) and git_access_token for mounted repos
 # github:
 #   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
 
@@ -74,14 +58,11 @@ agents:
       Always finish by calling report_work_item with your outcome and structured artifacts.
     port_mcp: true
 
-# Optional: file matching Jira bugs onto this line automatically.
-# Keep intake queries disjoint across lines so each issue maps to one line.
+# Optional: auto-file matching Jira bugs onto this line
 # intake:
 #   - type: jira
 #     query: .fields.issuetype.name == "Bug" and any(.fields.labels[]?; . == "factory")
 #     jql: issuetype = Bug AND labels = factory
-#     # installation_id: jira  # required only when the org has multiple Jira integrations
-#     # source_url: '"https://my-site.atlassian.net/browse/" + .key'  # needed when .self uses api.atlassian.com
 
 line:
   identifier: bug
