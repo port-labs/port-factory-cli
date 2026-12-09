@@ -1,175 +1,237 @@
-# A line that takes a bug from triage to a reviewed fix.
-# Run: npx factory-cli install examples/bug-line.yaml --dry-run
+# Bug Resolution factory line: takes a bug report from code-grounded triage through a
+# regression-tested fix pull request and human review.
+#
+# Quick start:
+#   npx factory-cli install examples/bug-line.yaml --dry-run
+#   npx factory-cli install examples/bug-line.yaml
+#
+# Before installing:
+#   1. Replace https://github.com/<org>/<repo> with your repository URL.
+#   2. Replace platform_team with your Port team identifier (line ownership and review approvals).
+#   3. Uncomment `github:` with your org's GitHub token secret to enable GitHub MCP for PRs
+#      and automatic `git_access_token` injection for mounted repositories.
+#   4. Grant factory-bot@serviceaccounts.getport.io update access on _factory_work_item
+#      (see examples/permissions.yaml, or set role: Admin below for a quick POC).
+#   5. Optional: uncomment `intake:` to file matching Jira bugs onto this line automatically.
 
 defaults:
   model: claude-sonnet-5-5
   environment: factory
 
 environments:
-  factory: {} # cloud, unrestricted networking
+  factory: {} # Anthropic cloud environment with unrestricted networking
 
-agents:
-  demo-bug-triager:
-    description: Triages bug reports for the bug line.
-    system_prompt: |
-      You triage bug reports in a Port software factory line. Read the work item, decide who owns it,
-      and report your result with the Port MCP tool report_work_item.
-    # skills: [triage-bugs] # identifiers of _ai_skill entities; checked before anything is created
-    # Without config.tools the agent can call every Port MCP tool. To allow only some:
-    # config:
-    #   tools:
-    #     - type: agent_toolset_20260401
-    #     - type: mcp_toolset
-    #       mcp_server_name: mcp.port.io
-    #       default_config: { enabled: false }
-    #       configs:
-    #         - { name: get_work_item, enabled: true, permission_policy: { type: always_allow } }
-    #         - { name: report_work_item, enabled: true, permission_policy: { type: always_allow } }
-  # demo-bug-fixer isn't declared: the CLI reuses an Anthropic agent with that name, or creates one with the defaults.
+service_accounts:
+  factory-bot@serviceaccounts.getport.io:
+    title: Factory Bot
+    # Least-privileged default. Grant _factory_work_item update permissions via
+    # examples/permissions.yaml, or set role: Admin for a quick POC.
+    role: Member
 
-# Optional: agents open pull requests through Port MCP with the org's rotating GitHub app token.
-# The CLI creates the `github` MCP server and connects the stages' service accounts to it.
+# Optional: enables GitHub MCP tools for opening and updating pull requests, and injects
+# git_access_token on Claude stages so mounted repositories clone and push with Port's
+# rotating GitHub app token.
 # github:
 #   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
 
-workflows:
-  # A demo reproduce stage: it reports success with a placeholder commit instead of writing a test.
-  # The factory starts it with work_item, stage_run and prompt, and it must report its own result.
-  # ${PORT_API_URL} is replaced with the org's API URL.
-  bug_reproduce:
-    title: Reproduce a bug (demo)
-    nodes:
-      - identifier: trigger
-        config:
-          type: SELF_SERVE_TRIGGER
-          userInputs:
-            properties:
-              work_item: { type: string, title: Work item }
-              stage_run: { type: string, title: Stage run }
-              prompt: { type: string, title: Prompt }
-            required: [work_item, stage_run]
-            order: [work_item, stage_run, prompt]
-      - identifier: report
-        title: Report to the factory
-        config:
-          type: WEBHOOK
-          url: '${PORT_API_URL}/v1/factory/work-items/{{ .outputs.trigger.work_item }}/report'
-          method: POST
-          synchronized: true
-          body:
-            stage_run: '{{ .outputs.trigger.stage_run }}'
-            outcome: success
-            artifacts:
-              failing_test_commit: dec0de1
-    connections:
-      - { sourceIdentifier: trigger, targetIdentifier: report }
+agents:
+  bug-triager:
+    description: Investigates bug reports against the codebase and Port catalog to produce a triage summary.
+    system_prompt: |
+      You are a senior engineer triaging bugs in a Port Software Factory line.
 
-# Files Jira issues on the line: the CLI adds an issue resource to the org's Jira integration that maps them to work
-# items. query is jq and runs on every issue Jira returns; jql only narrows what Jira returns. Every line adds its own
-# resource, so keep the queries of different lines from matching the same issue.
-intake:
-  - type: jira
-    query: any(.fields.labels[]?; . == "factory-test")
-    jql: labels = factory-test
-    # installation_id: jira  # when the org has several Jira integrations
-    # source_url: '"https://my-site.atlassian.net/browse/" + .key'  # when .self starts with api.atlassian.com
+      Use Port MCP tools (such as get_work_item and catalog read tools) and inspect the mounted
+      repository to ground every finding in actual code and service context.
+
+      You are read-only in this stage: never modify files, push branches, or open pull requests.
+      Never invent file paths, behaviors, or reproduction steps you did not observe.
+
+      Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
+  bug-fixer:
+    description: Reproduces bugs with a regression test, implements the fix, and opens a pull request.
+    system_prompt: |
+      You are a coding agent fixing bugs in a Port Software Factory line.
+
+      Call get_work_item first, write a failing regression test before fixing the root cause,
+      keep changes minimal and aligned with repository conventions, run relevant tests, and open
+      or update the pull request using GitHub MCP tools through Port MCP.
+
+      Never approve or merge pull requests yourself, and never fabricate pull requests or test
+      results. Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
+# Optional: file matching Jira bugs onto this line automatically.
+# Keep intake queries disjoint across lines so each issue maps to one line.
+# intake:
+#   - type: jira
+#     query: .fields.issuetype.name == "Bug" and any(.fields.labels[]?; . == "factory")
+#     jql: issuetype = Bug AND labels = factory
+#     # installation_id: jira  # required only when the org has multiple Jira integrations
+#     # source_url: '"https://my-site.atlassian.net/browse/" + .key'  # needed when .self uses api.atlassian.com
 
 line:
   identifier: bug
-  title: Bugs
+  title: Bug Resolution
   description: >-
-    Takes a bug report from triage to a reviewed fix: an agent triages and asks the reporter what is missing,
-    a workflow reproduces the bug with a failing test (a demo here), an agent fixes it, and a person reviews the fix.
+    Takes a bug report from code-grounded triage through a regression-tested fix pull request
+    and human review.
+  status: active
+  max_running: 10
   team: [platform_team]
   stages:
     - identifier: triage
       title: Triage
-      description: Sets the owners of the bug and asks the reporter for what is missing.
+      description: Investigates the bug in the codebase, asks for missing details when needed, and outlines the root cause and fix plan.
       executor: claude_managed_agent
-      agent: demo-bug-triager
-      # The service account the agent's Port API and Port MCP calls act as. install creates it as a Member when the
-      # org doesn't have it (see service_accounts in the README), and only admins can set or change it. It can report
-      # once it has the right to update the line's work items (see examples/permissions.yaml).
+      agent: bug-triager
       executor_settings:
         execution_identity:
           type: service_account
-          identifier: test-bot@serviceaccounts.getport.io
-      instructions: >-
-        Triage this bug report. Set the owning teams and the assignee in changes. If it lacks the steps to
-        reproduce, the expected result or the version, report needs_info with your questions (give choices and
-        a recommendation when you can). When the reporter has answered, merge the report and the answers into
-        requirements.
+          identifier: factory-bot@serviceaccounts.getport.io
+      instructions: |
+        Triage this bug report for repository https://github.com/<org>/<repo>.
+
+        1. Call get_work_item to read the bug report, earlier tries, and any answers to previous questions. Check linked service context in Port (owning team, criticality, recent deployments, open alerts) when available.
+        2. Inspect the mounted repository to locate affected files, symbols, and existing tests.
+        3. If critical details are missing (reproduction steps, expected vs actual behavior, or environment/version), or if the report does not match the current code:
+           - Call report_work_item with outcome needs_info and concise questions (with concrete options when helpful), citing the files you checked.
+           - If the report is clearly invalid or already fixed, explain why with file paths.
+        4. When ready to proceed, optionally set owning team or assignee in changes, and call report_work_item with outcome success and:
+           - triage_summary (markdown): observed vs expected behavior, likely root cause with file paths, reproduction strategy, and fix plan
+           - severity: one of critical, high, medium, or low
+
+        Stay read-only and never exit without calling report_work_item.
+      session:
+        resources:
+          - type: github_repository
+            url: 'https://github.com/<org>/<repo>'
       checkpoints:
-        - identifier: artifacts
-          type: schema
-          schema:
-            properties:
-              requirements: { type: string, format: markdown, title: Requirements }
-            required: [requirements]
         - identifier: clarify
           type: human_input
           kind: question
-          title: The triage agent needs more information
+          title: Triage needs more information
+          on: output
           responders:
             usersQuery:
               combinator: or
               rules:
                 - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
                 - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
-      max_tries: 3
-      timeout: 10m
-
-    - identifier: reproduce
-      title: Reproduce
-      description: Commits a failing test that reproduces the bug.
-      executor: custom_workflow
-      executor_settings: { workflow: bug_reproduce } # created from workflows.bug_reproduce above
-      checkpoints:
         - identifier: artifacts
           type: schema
+          on: output
           schema:
             properties:
-              failing_test_commit: { type: string, title: Commit of the failing test }
-            required: [failing_test_commit]
-        - identifier: commit_looks_right
-          type: condition
-          expression: '(.workItem.artifacts.failing_test_commit // "") | test("^[0-9a-f]{7,40}$")'
-      max_tries: 2
-      timeout: 30m
+              triage_summary:
+                type: string
+                format: markdown
+                title: Triage summary
+                description: Code-grounded root cause analysis, affected file paths, and fix plan
+              severity:
+                type: string
+                title: Severity
+                description: Estimated impact (critical, high, medium, or low)
+            required: [triage_summary, severity]
+      max_tries: 3
+      timeout: 20m
 
     - identifier: fix
       title: Fix
-      description: Opens a pull request that makes the failing test pass.
+      description: Reproduces the bug with a failing regression test, fixes the root cause, and opens or updates a pull request.
       executor: claude_managed_agent
-      agent: demo-bug-fixer
+      agent: bug-fixer
       executor_settings:
         execution_identity:
           type: service_account
-          identifier: test-bot@serviceaccounts.getport.io
-      instructions: Make the failing test from the reproduce stage pass and open a pull request.
+          identifier: factory-bot@serviceaccounts.getport.io
+      instructions: |
+        Fix the bug described in the work item and triage_summary in https://github.com/<org>/<repo>, or address review feedback on the existing pull request.
+
+        Call get_work_item first to read the bug report, triage_summary, existing pr_url (if any), and any rejection feedback from the previous try.
+
+        If a pr_url already exists (retry after review):
+        1. Check out the pull request's branch and read the rejection feedback and PR comments via GitHub MCP (github_pull_request_read).
+        2. Address each point on that branch, re-run verification checks, commit, and push.
+        3. Reply to each review thread you acted on via github_add_reply_to_pull_request_comment with what changed and the short commit SHA.
+        4. If the PR was closed without merging, do not open a duplicate; report failed with that reason.
+
+        If there is no pr_url yet:
+        1. Create a branch from the default branch (for example, fix/<short-slug>).
+        2. Add a focused regression test that reproduces the bug and confirm it fails before your fix.
+        3. Implement the minimal root-cause fix following the repository's conventions. Avoid unrelated refactors.
+        4. Run the repository's relevant tests, typecheck, and linter. Fix any failures your changes introduce.
+        5. Commit, push, and open a pull request via GitHub MCP (github_create_pull_request) summarizing the root cause, fix, and verification.
+
+        If you are blocked (missing permissions, unavailable tools, or an unreproducible bug), report failed with a clear reason.
+
+        Call report_work_item with outcome success and:
+        - pr_url: pull request URL (required)
+        - root_cause: markdown explanation of the root cause and fix (required)
+        - verification: markdown summary of the regression test added and commands/results run (required)
       session:
         resources:
-          - { type: github_repository, url: 'https://github.com/<org>/<repo>' }
+          - type: github_repository
+            url: 'https://github.com/<org>/<repo>'
       checkpoints:
         - identifier: artifacts
           type: schema
+          on: output
           schema:
             properties:
-              pr_url: { type: string, format: url, title: Pull request }
-            required: [pr_url]
+              pr_url:
+                type: string
+                format: url
+                title: Pull request
+                description: Pull request containing the regression test and fix
+              root_cause:
+                type: string
+                format: markdown
+                title: Root cause and fix
+                description: Explanation of the root cause and why the change fixes it
+              verification:
+                type: string
+                format: markdown
+                title: Verification
+                description: Regression test added and test/lint/typecheck results
+            required: [pr_url, root_cause, verification]
+        - identifier: pr_opened
+          type: condition
+          title: Pull request opened in target repository
+          on: output
+          expression: '(.workItem.artifacts.pr_url // "") | startswith("https://github.com/<org>/<repo>/pull/")'
       max_tries: 3
       timeout: 1h
 
     - identifier: review
       title: Review
-      description: A person reviews the fix. A rejection sends the bug back to the fix with the reason.
+      description: A reviewer inspects the pull request and approves the fix, or rejects with feedback to send it back to Fix.
       executor: none
       executor_settings: {}
       checkpoints:
         - identifier: approve_fix
           type: human_input
           kind: approval
-          title: Review the fix
+          title: Review and approve the bug fix
           on: input
-          responders: { teams: [platform_team] }
+          responders:
+            teams: [platform_team]
+          notify:
+            email: true
+          message: |
+            Review the pull request for **{{ .workItem.title }}**.
+
+            - **Severity:** {{ .workItem.artifacts.severity }}
+            - **Pull request:** {{ .workItem.artifacts.pr_url }}
+
+            ### Root cause and fix
+            {{ .workItem.artifacts.root_cause }}
+
+            ### Verification
+            {{ .workItem.artifacts.verification }}
+
+            Approve once the fix looks good, or reject with feedback to send it back to Fix.
+          show_artifacts: []
           reject_to: fix
+      max_tries: 3
