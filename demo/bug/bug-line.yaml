@@ -148,17 +148,20 @@ line:
         Call get_work_item first to read the bug report, triage_summary, existing pr_url (if any), and any rejection feedback from the previous try.
 
         If a pr_url already exists (retry after review):
-        1. Check out the pull request's branch and read the rejection feedback and PR comments via GitHub MCP (github_pull_request_read).
-        2. Address each point on that branch, re-run verification checks, commit, and push.
+        1. Check out the pull request's branch and read the rejection feedback and PR comments via GitHub MCP (github_pull_request_read). Feedback from a `/port <feedback>` comment on the pull request arrives as the rejection reason of the previous try.
+        2. Address each point on that branch, re-run verification checks, commit, and push. Keep the pull request a draft.
         3. Reply to each review thread you acted on via github_add_reply_to_pull_request_comment with what changed and the short commit SHA.
-        4. If the PR was closed without merging, do not open a duplicate; report failed with that reason.
+        4. After pushing, post one comment on the pull request's conversation via github_add_issue_comment that starts with `Port agent:` and lists what you changed with the short commit SHA. This comment tells Port the feedback was handled; never skip it.
+        5. If the PR was closed without merging, do not open a duplicate; report failed with that reason.
 
         If there is no pr_url yet:
         1. Create a branch from the default branch (for example, fix/<short-slug>).
         2. Add a focused regression test that reproduces the bug and confirm it fails before your fix.
         3. Implement the minimal root-cause fix following the repository's conventions. Avoid unrelated refactors.
         4. Run the repository's relevant tests, typecheck, and linter. Fix any failures your changes introduce.
-        5. Commit, push, and open a pull request via GitHub MCP (github_create_pull_request) summarizing the root cause, fix, and verification.
+        5. Commit, push, and open a draft pull request via GitHub MCP (github_create_pull_request with draft: true) summarizing the root cause, fix, and verification. End the description with: "Comment `/port <feedback>` to send this back to the agent, or mark it Ready for review to move on to release approval."
+
+        Every comment or reply you write on the pull request starts with `Port agent:` and never starts with `/port`.
 
         If you are blocked (missing permissions, unavailable tools, or an unreproducible bug), report failed with a clear reason.
 
@@ -197,8 +200,32 @@ line:
           title: Pull request opened in target repository
           on: output
           expression: '(.workItem.artifacts.pr_url // "") | startswith("https://github.com/port-demo/acme-desk/pull/")'
-      max_tries: 3
-      timeout: 1h
+        - identifier: pr_review
+          type: entity_condition
+          title: Review on GitHub (/port feedback or Ready for review)
+          on: output
+          entity:
+            blueprint: githubPullRequest
+            match:
+              link: '{{ .workItem.artifacts.pr_url }}'
+          pass_when:
+            combinator: and
+            rules:
+              - {property: isDraft, operator: '=', value: false}
+              - {property: pending_agent_feedback, operator: isEmpty}
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - {property: pending_agent_feedback, operator: isNotEmpty}
+                  - {property: pending_agent_feedback_at, operator: '>', value: '{{ .stageRun.startedAt }}'}
+              reason: |-
+                Review feedback on {{ .entity.properties.link }} (a /port comment): {{ .entity.properties.pending_agent_feedback }}
+
+                Address it on the same branch, push, then post a `Port agent:` comment on the pull request.
+          progress: 'Waiting for review on GitHub: comment `/port <feedback>` on {{ .entity.properties.link // .workItem.artifacts.pr_url }} to send it back to the agent, or mark it Ready for review to move on to Release.'
+      max_tries: 6
+      timeout: 1d
 
     - identifier: release
       title: Release

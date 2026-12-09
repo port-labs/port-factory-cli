@@ -18,6 +18,8 @@ is approval only), so `vulnerability-releaser` copies his `bug-releaser` from PR
 template, so those keep our merge-based gate (an `entity_condition` on `_pull_request`, matched by the `pr_url` artifact:
 merged passes, closed unmerged sends the item back one stage) until his land.
 
+**`/port` review loop (Bug Resolution).** Fix opens a draft PR and waits on GitHub (`pr_review`, an `entity_condition` on `githubPullRequest`). A PR comment `/port <feedback>` sends the item back to Fix with that text; marking the PR Ready for review moves it on to Release (approval in Port, then bug-releaser merges). The flag comes from an extra github-ocean block (`bug/github-ocean-port-feedback.yaml`); the agent signs its PR comments `Port agent:`, which clears it.
+
 **Known limit.** Support handles the fix path only: Resolve requires a pull request, so a reply-only ticket stops there.
 
 ## Intake
