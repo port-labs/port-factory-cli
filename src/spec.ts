@@ -131,6 +131,27 @@ const JiraIntakeSchema = z.strictObject({
 	source_url: z.string().min(1).optional(),
 });
 
+/** A GitHub Ocean integration (`github-ocean`) that files GitHub issues as work items on the line. */
+const GithubIntakeSchema = z.strictObject({
+	type: z.literal('github'),
+	/** The org's only GitHub Ocean integration when not set. */
+	installation_id: z.string().min(1).optional(),
+	/** jq: which issues become work items. Pull requests returned by GitHub's issues API are excluded automatically. */
+	query: z.string().min(1).default('true'),
+	/** Issue state synced from GitHub (defaults to GitHub Ocean's default, `open`). */
+	state: z.enum(['open', 'closed', 'all']).optional(),
+	/** Only sync issues that have all listed labels. */
+	labels: z.array(z.string().min(1)).min(1).optional(),
+	/** GitHub repository search query (e.g. `org:my-org` or `repo:my-org/my-repo`) passed as `selector.repoSearch.query`. */
+	repo_search: z.string().min(1).optional(),
+	title: z.string().min(1).optional(),
+	description: z.string().min(1).optional(),
+	/** jq: the link to the issue. Defaults to `.html_url`. */
+	source_url: z.string().min(1).optional(),
+});
+
+const IntakeSchema = z.discriminatedUnion('type', [JiraIntakeSchema, GithubIntakeSchema]);
+
 const FactorySpecSchema = z.strictObject({
 	integration: orEmpty(
 		z.strictObject({
@@ -153,7 +174,7 @@ const FactorySpecSchema = z.strictObject({
 	 * so only allowed in files without a line. An update replaces the whole blueprint.
 	 */
 	blueprints: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
-	intake: z.array(JiraIntakeSchema).default([]),
+	intake: z.array(IntakeSchema).default([]),
 	/** Entity permissions of org-wide blueprints, the factory ones or any other. Only allowed in files without a line. */
 	permissions: PermissionsSchema.default({}),
 	/** Service accounts keyed by email; created when missing, along with every stage's execution identity. */
@@ -168,6 +189,8 @@ export type AgentSpec = z.infer<typeof AgentSpecSchema>;
 export type StageSpec = z.infer<typeof StageSpecSchema>;
 export type FactorySpec = z.infer<typeof FactorySpecSchema>;
 export type JiraIntake = z.infer<typeof JiraIntakeSchema>;
+export type GithubIntake = z.infer<typeof GithubIntakeSchema>;
+export type Intake = z.infer<typeof IntakeSchema>;
 export type ServiceAccountSpec = z.infer<typeof ServiceAccountSpecSchema>;
 export type GithubMcpSpec = z.infer<typeof GithubMcpSpecSchema>;
 
@@ -224,11 +247,11 @@ const validate = (spec: FactorySpec): string[] => {
 		);
 	}
 	if (!spec.line && spec.intake.length > 0) {
-		errors.push('intake requires line (Jira resources file work items on a line)');
+		errors.push('intake requires line (intake resources file work items on a line)');
 	}
-	const intakeInstallations = spec.intake.map((intake) => intake.installation_id ?? '(default)');
+	const intakeInstallations = spec.intake.map((intake) => `${intake.type}:${intake.installation_id ?? '(default)'}`);
 	if (new Set(intakeInstallations).size < intakeInstallations.length) {
-		errors.push('intake: each Jira integration can appear once, since the line has one mapping per integration');
+		errors.push('intake: each integration can appear once per line, since the line has one mapping per integration');
 	}
 	for (const identifier of serviceAccounts(spec).keys()) {
 		if (!identifier.endsWith(SERVICE_ACCOUNT_DOMAIN) || identifier.length === SERVICE_ACCOUNT_DOMAIN.length) {

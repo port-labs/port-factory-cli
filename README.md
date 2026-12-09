@@ -87,7 +87,7 @@ A file is either a **line file** (defines `line`) or a **shared file** (omits `l
 | `workflows` | Line or shared | Port workflows, keyed by identifier. |
 | `service_accounts` | Line | Port service accounts (`*@serviceaccounts.getport.io`) with optional `role` and `title`. |
 | `github` | Line | Org secret for GitHub MCP tools and mounted repo access. |
-| `intake` | Line | Jira integration mappings that create `_factory_work_item` entities. |
+| `intake` | Line | Jira or GitHub Ocean integration mappings that create `_factory_work_item` entities. |
 | `line` | Line | Software Factory line and stage definitions. |
 | `blueprints` | Shared only | Org-wide blueprints used by shared workflows. |
 | `permissions` | Shared only | Entity permissions for `_factory_*` or other org-wide blueprints. |
@@ -147,6 +147,11 @@ intake:
     query: .fields.issuetype.name == "Bug"   # required jq filter
     jql: project = BUG                       # optional; narrows Jira sync
     # optional: installation_id (defaults to org's only Jira integration), title, description, source_url
+  - type: github
+    labels: [bug]                            # optional; issue must have all listed labels
+    state: open                              # optional: open (default), closed, or all
+    repo_search: repo:my-org/my-repo         # optional; narrows synced repos (selector.repoSearch.query)
+    # optional: query (jq filter, defaults to true; PRs are excluded automatically), installation_id, title, description, source_url
 
 line:
   identifier: bug
@@ -202,12 +207,13 @@ A Claude stage's `executor_settings.execution_identity` names the service accoun
 2. **Account connections:** Connects every service account in the file to the MCP server and verifies usability. Rotates client credentials (`POST /v1/rotate-credentials/<email>`) for existing accounts to authenticate the connection; factory runs still mint short-lived tokens.
 3. **Repo mounts:** Sets `executor_settings.git_access_token: <token_secret>` on every Claude stage without one, so mounted `session.resources` repos clone and push with the fresh secret.
 
-### Jira intake
+### Intake (Jira and GitHub Issues)
 
-`intake` adds or replaces one `issue` resource per line on each referenced Jira integration (one entry per Jira integration per line), leaving other resources untouched.
+`intake` adds or replaces one `issue` resource per line on each referenced Jira (`jira`) or GitHub Ocean (`github-ocean`) integration (one entry per integration per line), leaving other resources untouched.
 
-- **Mapped fields:** `jira-<key>` identifier, `title` (default `.fields.summary`), plain-text `description`, `source_system`, `source_id`, `source_url`, line, and `requested_by` (reporter email lookup; unknown reporters do not create users). Through the Atlassian gateway (`.self` starts with `api.atlassian.com`), set `source_url` explicitly (for example `'"https://my-site.atlassian.net/browse/" + .key'`).
-- **Unmapped by design:** `state` (defaults to `queued`, verified by preflight; re-run `POST /v1/blueprints/system/software-factory` if missing), `team` (inherited from the line on start), and `assignee` (preserved across resyncs). Sets `enableDelete: false` so closing tickets does not delete work items. Keep queries disjoint across lines.
+- **Jira (`type: jira`):** Maps `jira-<key>` identifier, `title` (default `.fields.summary`), plain-text `description`, `source_system`, `source_id`, `source_url`, line, and `requested_by` (reporter email lookup; unknown reporters do not create users). Through the Atlassian gateway (`.self` starts with `api.atlassian.com`), set `source_url` explicitly (for example `'"https://my-site.atlassian.net/browse/" + .key'`).
+- **GitHub Issues (`type: github`):** Patches the org's `github-ocean` integration with a `kind: issue` resource. Maps `github-<org>-<repo>-<number>` identifier, `title` (default `.title`), `description` (default `.body // ""`), `source_system` (`"github"`), `source_id` (`<org>/<repo>#<number>`), `source_url` (default `.html_url`), and line. Automatically excludes pull requests returned by GitHub's `/issues` endpoint (`.pull_request == null`) and supports optional `state`, `labels`, `repo_search`, and `query` filters.
+- **Unmapped by design:** `state` (defaults to `queued`, verified by preflight; re-run `POST /v1/blueprints/system/software-factory` if missing), `team` (inherited from the line on start), and `assignee` (preserved across resyncs). Sets `enableDelete: false` so closing tickets or issues does not delete work items. Keep queries disjoint across lines.
 
 ### Shared files: blueprints and permissions
 
