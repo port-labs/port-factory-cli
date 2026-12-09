@@ -7,14 +7,16 @@ The lines we run in the **AI Software Factory** demo org (Port EU), all working 
 | --- | --- | --- | --- | --- |
 | Bug Resolution (`bug`) | `bug/` (rendered from PR #6 `examples/bug-line.yaml`) | `acme_desk_app_team` | Triage (bug-triager) → Fix (bug-fixer, PR) → Release (bug-releaser) | Kevin's: approval in Port, then the agent merges |
 | Idea to Production (`ticket`) | `ticket/` (rendered from PR #4 `examples/feature-line.yaml`) | `acme_desk_app_team` | Plan (feature-planner, plan approval in Port) → Build (stage id `execute`; feature-builder, PR) → Release (feature-releaser) | Kevin's: approval in Port, then the agent merges |
-| Vulnerability Remediation (`vulnerability`) | `vulnerability/` (rendered from PR #4 `examples/vulnerability-line.yaml`) | `security_team` | Triage (vulnerability-assessor) → Remediate (vulnerability-remediator, PR) → Release | Ours: merging the PR in GitHub completes Release |
-| Incident Remediation (`incident`) | `incident/` (our template, Kevin's style) | `sre_team` | Triage (incident-triager, incl. root cause) → Mitigate (incident-mitigator, PR) → Verify | Ours: on-call merges the PR in GitHub |
-| Support Escalations (`support`) | `support/` (our template, Kevin's style) | `support_team` | Triage (support-triager) → Resolve (support-resolver, PR) → Close (support-closer writes the reply) | Ours: Close completes when the support lead merges the PR |
+| Vulnerability Remediation (`vulnerability`) | `vulnerability/` (rendered from PR #4 `examples/vulnerability-line.yaml`) | `security_team` | Triage (vulnerability-assessor) → Remediate (vulnerability-remediator, PR) → Release (vulnerability-releaser) | Kevin's: his `approve_remediation` in Port, then the agent merges |
+| Incident Remediation (`incident`) | `incident/` (our template; Kevin has no incident template yet) | `sre_team` | Triage (incident-triager, incl. root cause) → Mitigate (incident-mitigator, PR) → Verify | Ours: on-call merges the PR in GitHub |
+| Support Escalations (`support`) | `support/` (our template; Kevin has no support template yet) | `support_team` | Triage (support-triager) → Resolve (support-resolver, PR) → Close (support-closer writes the reply) | Ours: Close completes when the support lead merges the PR |
 | Cloud Provisioning (`cloud_provisioning`) | `cloud/` (hand-written, our one extra line) | `platform_team` | Validate Request (cloud-planner) → Terraform Plan (cloud-provisioner, PR on `infra/`) → Platform Approval | Approval in Port only for production or high risk (`when`), then PR merged in GitHub |
 
-**Gate difference.** Kevin's Release is "human approval in Port, then the agent merges". Bug and Idea to Production use it.
-Vulnerability, Incident and Support keep our merge-based gate (an `entity_condition` on `_pull_request`, matched by the
-`pr_url` artifact: merged passes, closed unmerged sends the item back one stage) until we switch them over.
+**Gates.** Kevin's Release for the code-change lines (Bug, Vulnerability, Idea to Production) is "human approval in Port,
+then the agent merges", and all three use it. Vulnerability has no releaser agent in Kevin's PR #4 yet (his Security Review
+is approval only), so `vulnerability-releaser` copies his `bug-releaser` from PR #6. Kevin has no Incident or Support
+template, so those keep our merge-based gate (an `entity_condition` on `_pull_request`, matched by the `pr_url` artifact:
+merged passes, closed unmerged sends the item back one stage) until his land.
 
 **Known limit.** Support handles the fix path only: Resolve requires a pull request, so a reply-only ticket stops there.
 
@@ -47,7 +49,7 @@ by name; a fine-grained token owned by `port-demo`, only `acme-desk`, Contents +
 
 **Agents.** Every line has its own agents, one per stage. Where Kevin's template names them we keep his names
 (`bug-*`, `vulnerability-assessor`/`vulnerability-remediator`, `feature-planner`/`feature-builder`); otherwise we follow his
-`<line>-<role>` pattern (`feature-releaser`, `incident-*`, `support-*`, `cloud-*`). No shared or generic agents.
+`<line>-<role>` pattern (`vulnerability-releaser`, `feature-releaser`, `incident-*`, `support-*`, `cloud-*`). No shared or generic agents.
 
 ## Render and install into the demo org
 
