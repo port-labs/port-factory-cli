@@ -1,0 +1,37 @@
+# Extra github-ocean pull-request block (demo org, integration github-ocean) for the Bug Resolution /port review loop.
+# Append it to the integration's resources; keep every other block as it is. The factory's system GitHub integration
+# can't be edited and _pull_request is Port-owned, so the flag lives on githubPullRequest (same identifier as the
+# main block, merged). Blueprint githubPullRequest needs string pending_agent_feedback (markdown) and
+# pending_agent_feedback_at (date-time).
+# pending_agent_feedback = text after /port in the newest /port comment (conversation, inline, or review summary) by a
+# non-Bot user that is newer than the newest comment starting with "Port agent:".
+resources:
+- kind: pull-request
+  enableDelete: false
+  selector:
+    query: .base.repo.full_name == "port-demo/acme-desk"
+    repoSearch:
+      query: repo:port-demo/acme-desk
+    states:
+    - open
+    includeComments:
+      types:
+      - comment
+      - review
+      - review-summary
+  port:
+    entity:
+      mappings:
+        identifier: .head.repo.name + "-pr-" + (.number | tostring)
+        blueprint: '"githubPullRequest"'
+        title: .title
+        properties:
+          link: .html_url
+          prNumber: .number
+          isDraft: .draft // false
+          pending_agent_feedback: '([.__comments[]? | {b: (.body // ""), t: (.created_at // .submitted_at // ""), bot: ((.user.type // "") == "Bot")}]) as $c | ([$c[] | select(.b | test("^\\s*Port agent:"))
+            | .t] | max // "") as $a | ([$c[] | select((.bot | not) and (.b | test("^\\s*/port(\\s|$)")) and (.t > $a))] | sort_by(.t) | last) as $p | if $p == null then null else ($p.b | sub("^\\s*/port\\s*";
+            "") | if . == "" then null else . end) end'
+          pending_agent_feedback_at: '([.__comments[]? | {b: (.body // ""), t: (.created_at // .submitted_at // ""), bot: ((.user.type // "") == "Bot")}]) as $c | ([$c[] | select(.b | test("^\\s*Port agent:"))
+            | .t] | max // "") as $a | ([$c[] | select((.bot | not) and (.b | test("^\\s*/port(\\s|$)")) and (.t > $a))] | sort_by(.t) | last) as $p | if $p == null or (($p.b | sub("^\\s*/port\\s*"; ""))
+            == "") then null else $p.t end'
