@@ -6,11 +6,11 @@ The lines we run in the **AI Software Factory** demo org (Port EU), all working 
 | Line (id) | Folder | Owner team | Stages (agent) | Gate |
 | --- | --- | --- | --- | --- |
 | Bug Resolution (`bug`) | `bug/` (rendered from PR #6 `examples/bug-line.yaml`) | `acme_desk_app_team` | Triage (bug-triager) → Fix (bug-fixer, PR) → Release (bug-releaser) | Kevin's: approval in Port, then the agent merges |
-| Idea to Production (`ticket`) | `ticket/` (rendered from PR #4 `examples/feature-line.yaml`) | `acme_desk_app_team` | Plan (spec-writer, plan approval in Port) → Execute (coder, PR) → Release (pr-releaser) | Kevin's: approval in Port, then the agent merges |
+| Idea to Production (`ticket`) | `ticket/` (rendered from PR #4 `examples/feature-line.yaml`) | `acme_desk_app_team` | Plan (feature-planner, plan approval in Port) → Build (stage id `execute`; feature-builder, PR) → Release (feature-releaser) | Kevin's: approval in Port, then the agent merges |
 | Vulnerability Remediation (`vulnerability`) | `vulnerability/` (rendered from PR #4 `examples/vulnerability-line.yaml`) | `security_team` | Triage (vulnerability-assessor) → Remediate (vulnerability-remediator, PR) → Release | Ours: merging the PR in GitHub completes Release |
-| Incident Remediation (`incident`) | `incident/` (our template, Kevin's style) | `sre_team` | Triage (sre-investigator, incl. root cause) → Mitigate (coder, PR) → Verify | Ours: on-call merges the PR in GitHub |
-| Support Escalations (`support`) | `support/` (our template, Kevin's style) | `support_team` | Triage (support-agent) → Resolve (coder, PR) → Close (support-agent writes the reply) | Ours: Close completes when the support lead merges the PR |
-| Cloud Provisioning (`cloud_provisioning`) | `cloud/` (hand-written, our one extra line) | `platform_team` | Validate Request → Terraform Plan (platform-agent, PR on `infra/`) → Platform Approval | Approval in Port only for production or high risk (`when`), then PR merged in GitHub |
+| Incident Remediation (`incident`) | `incident/` (our template, Kevin's style) | `sre_team` | Triage (incident-triager, incl. root cause) → Mitigate (incident-mitigator, PR) → Verify | Ours: on-call merges the PR in GitHub |
+| Support Escalations (`support`) | `support/` (our template, Kevin's style) | `support_team` | Triage (support-triager) → Resolve (support-resolver, PR) → Close (support-closer writes the reply) | Ours: Close completes when the support lead merges the PR |
+| Cloud Provisioning (`cloud_provisioning`) | `cloud/` (hand-written, our one extra line) | `platform_team` | Validate Request (cloud-planner) → Terraform Plan (cloud-provisioner, PR on `infra/`) → Platform Approval | Approval in Port only for production or high risk (`when`), then PR merged in GitHub |
 
 **Gate difference.** Kevin's Release is "human approval in Port, then the agent merges". Bug and Idea to Production use it.
 Vulnerability, Incident and Support keep our merge-based gate (an `entity_condition` on `_pull_request`, matched by the
@@ -37,14 +37,17 @@ with each line's owning team. Teams needed in the org: `acme_desk_app_team`, `pl
 | --- | --- |
 | `<line>/render.sh` | Renders the line's pinned template (`*.template.yaml`) into `<line>-line.yaml` with overlays; the header of the output lists them. |
 | `<line>/<line>-line.yaml` | Generated (except `cloud/`). Don't edit by hand; change the overlay and re-run. |
-| `_shared/overlay.py` | Shared overlay for Incident and Support (repo, owner, service account, GitHub token, merge gate, reuse existing agents). |
+| `_shared/overlay.py` | Shared overlay for Incident and Support (repo, owner, service account, GitHub token, merge gate). |
 | `_shared/permissions.yaml` | `_factory_work_item`: each line's service account can update/register; the teams above can file work items. |
 | `render.sh` | Re-renders all template-based lines. |
 
 Common overlays: repo `<org>/<repo>` → `port-demo/acme-desk`; `platform_team` → the owning team; `factory-bot@` → the
 line's service account; the optional `github:` section enabled with the Port secret **`ACME_DESK_GIT_TOKEN`** (referenced
-by name; a fine-grained token owned by `port-demo`, only `acme-desk`, Contents + Pull requests read/write). Agents that
-already exist in the registry (`coder`, `spec-writer`) are reused instead of redefined.
+by name; a fine-grained token owned by `port-demo`, only `acme-desk`, Contents + Pull requests read/write).
+
+**Agents.** Every line has its own agents, one per stage. Where Kevin's template names them we keep his names
+(`bug-*`, `vulnerability-assessor`/`vulnerability-remediator`, `feature-planner`/`feature-builder`); otherwise we follow his
+`<line>-<role>` pattern (`feature-releaser`, `incident-*`, `support-*`, `cloud-*`). No shared or generic agents.
 
 ## Render and install into the demo org
 

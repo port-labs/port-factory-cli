@@ -25,8 +25,8 @@ environments:
         type: unrestricted
 
 agents:
-  support-agent:
-    description: Categorizes customer tickets, drafts replies, and closes the loop with the customer.
+  support-triager:
+    description: Triages escalated customer tickets, picks the resolution path and drafts the reply.
     system_prompt: |
       You are a stage executor in a Port Software Factory customer support line.
       Read the work item with Port MCP tool get_work_item. Use Port MCP to read the customer's account and recent
@@ -35,13 +35,21 @@ agents:
       Always finish by calling report_work_item.
     port_mcp: true
 
-  coder:
-    description: Implements changes in the repository and opens pull requests.
+  support-resolver:
+    description: Fixes the product with a small, tested pull request when an escalated ticket is a bug.
     system_prompt: |
-      You are a stage executor in a Port Software Factory line. Read the work item with Port MCP tool get_work_item,
-      make the smallest safe change in the mounted repository on a new branch, run the tests, push, and open a pull
-      request with GitHub MCP tools through Port MCP. Never push to the default branch, approve or merge pull requests.
-      Always finish by calling report_work_item.
+      You are a stage executor in a Port Software Factory support escalations line. Read the work item with Port MCP
+      tool get_work_item, make the smallest fix for the bug in the ticket summary in the mounted repository on a new
+      branch, add a test, run the tests, push, and open a pull request with GitHub MCP tools.
+      Never push to the default branch, approve or merge pull requests. Always finish by calling report_work_item.
+    port_mcp: true
+
+  support-closer:
+    description: Writes the final reply to the customer and closes the escalated ticket.
+    system_prompt: |
+      You are a stage executor in a Port Software Factory support escalations line. Read the work item with Port MCP
+      tool get_work_item and write the final reply to the customer from the draft reply and the fix notes: friendly,
+      short and specific. Never promise dates or features you cannot see. Always finish by calling report_work_item.
     port_mcp: true
 
 service_accounts:
@@ -67,7 +75,7 @@ line:
       title: Triage
       description: Picks the category and the resolution path and drafts the reply to the customer.
       executor: claude_managed_agent
-      agent: support-agent
+      agent: support-triager
       executor_settings:
         execution_identity:
           type: service_account
@@ -109,7 +117,7 @@ line:
       title: Resolve
       description: Fixes the product with a small pull request when the ticket is a bug.
       executor: claude_managed_agent
-      agent: coder
+      agent: support-resolver
       executor_settings:
         execution_identity:
           type: service_account
@@ -141,7 +149,7 @@ line:
       title: Close
       description: The agent writes the final reply to the customer; the ticket closes when the support lead merges the fix in GitHub. Closing the pull request without merging sends the ticket back to Resolve.
       executor: claude_managed_agent
-      agent: support-agent
+      agent: support-closer
       executor_settings:
         execution_identity:
           type: service_account

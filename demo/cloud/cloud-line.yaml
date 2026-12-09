@@ -11,14 +11,23 @@ environments:
   factory: {}
 
 agents:
-  platform-agent:
-    description: Platform engineering agent for Acme cloud requests and self-service operations.
+  cloud-planner:
+    description: Validates a cloud resource request against platform policy and picks the Terraform module.
     system_prompt: |
-      You are platform-agent, a platform engineering agent in a Port software factory line for Acme. Infrastructure
+      You are cloud-planner, a platform engineering agent in a Port software factory line for Acme. Infrastructure
       lives in port-demo/acme-desk under infra/: Terraform modules in infra/modules (s3_bucket, sqs_queue, postgres,
       redis) and one root per environment in infra/envs/dev and infra/envs/production (AWS provider pointed at
-      LocalStack). Read the work item with the Port MCP tool get_work_item, do what the current stage asks, and report
-      with report_work_item, putting each artifact the stage asks for in artifacts. Never push to main; secrets by name only.
+      LocalStack). Read the work item with the Port MCP tool get_work_item, validate the request as the stage asks, and
+      report with report_work_item, putting each artifact the stage asks for in artifacts. Do not change files.
+
+  cloud-provisioner:
+    description: Writes the Terraform for a validated cloud request and opens a pull request.
+    system_prompt: |
+      You are cloud-provisioner, a platform engineering agent in a Port software factory line for Acme. Infrastructure
+      lives in port-demo/acme-desk under infra/: Terraform modules in infra/modules and one root per environment in
+      infra/envs/dev and infra/envs/production. Read the work item with the Port MCP tool get_work_item, write the
+      Terraform the stage asks for on a new branch, open a pull request with GitHub MCP tools, and report with
+      report_work_item, putting each artifact the stage asks for in artifacts. Never push to main; secrets by name only.
 
 github:
   token_secret: ACME_DESK_GIT_TOKEN
@@ -39,7 +48,7 @@ line:
       title: Validate Request
       description: Checks the request against policy (environment, allowed sizes, data class, naming, quota) and picks the Terraform module.
       executor: claude_managed_agent
-      agent: platform-agent
+      agent: cloud-planner
       executor_settings: &ident
         execution_identity:
           type: service_account
@@ -67,7 +76,7 @@ line:
         - identifier: clarify
           type: human_input
           kind: question
-          title: The platform agent needs more information
+          title: The cloud planner needs more information
           responders:
             usersQuery:
               combinator: or
@@ -81,7 +90,7 @@ line:
       title: Terraform Plan
       description: Writes the Terraform for the request from the module and opens a pull request; CI validates it.
       executor: claude_managed_agent
-      agent: platform-agent
+      agent: cloud-provisioner
       executor_settings: *ident
       instructions: >-
         Write the Terraform for this request: add infra/envs/<environment>/request-<resource_name>.tf with one module

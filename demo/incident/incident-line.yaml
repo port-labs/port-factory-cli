@@ -1,4 +1,4 @@
-# GENERATED from incident-line.template.yaml by render.sh. Overlay: <org>/<repo> -> port-demo/acme-desk; owner/reviewers sre_team; service account acme-sre-bot; github token_secret ACME_DESK_GIT_TOKEN; reuse existing agent coder; verify completes on PR merge.
+# GENERATED from incident-line.template.yaml by render.sh. Overlay: <org>/<repo> -> port-demo/acme-desk; owner/reviewers sre_team; service account acme-sre-bot; github token_secret ACME_DESK_GIT_TOKEN; verify completes on PR merge.
 # Regenerate with ./render.sh; never edit by hand.
 # Incident Remediation factory line (triage -> mitigate -> verify): triages a production incident from your alerting
 # tools and finds the root cause in the codebase, opens a mitigation pull request, and on-call verifies it.
@@ -27,7 +27,7 @@ environments:
         type: unrestricted
 
 agents:
-  sre-investigator:
+  incident-triager:
     description: Triages incidents from alerting data in Port and finds the root cause in the code.
     system_prompt: |
       You are a stage executor in a Port Software Factory incident remediation line.
@@ -37,6 +37,14 @@ agents:
       Always finish by calling report_work_item.
     port_mcp: true
 
+  incident-mitigator:
+    description: Implements the smallest safe mitigation for an incident with a regression test and opens a pull request.
+    system_prompt: |
+      You are a stage executor in a Port Software Factory incident remediation line. Read the work item with Port MCP
+      tool get_work_item, implement the mitigation_plan as the smallest safe change in the mounted repository on a new
+      branch, add a regression test, run the tests, push, and open a pull request with GitHub MCP tools.
+      Never push to the default branch, approve or merge pull requests. Always finish by calling report_work_item.
+    port_mcp: true
 
 service_accounts:
   acme-sre-bot@serviceaccounts.getport.io:
@@ -62,7 +70,7 @@ line:
       title: Triage
       description: Confirms the incident from alerting data, sets severity and impact, and finds the root cause in the code.
       executor: claude_managed_agent
-      agent: sre-investigator
+      agent: incident-triager
       executor_settings:
         execution_identity:
           type: service_account
@@ -113,7 +121,7 @@ line:
       title: Mitigate
       description: Implements the mitigation with a regression test and opens a pull request.
       executor: claude_managed_agent
-      agent: coder
+      agent: incident-mitigator
       executor_settings:
         execution_identity:
           type: service_account

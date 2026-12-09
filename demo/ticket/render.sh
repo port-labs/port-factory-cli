@@ -5,7 +5,7 @@
 # then an agent merges. The template is the source of truth; every change below is an overlay.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); src="$here/feature-line.template.yaml"; out="$here/ticket-line.yaml"
-{ echo "# GENERATED from port-labs/port-factory-cli examples/feature-line.yaml @ 775aa54 (PR #4). Overlay: line ticket \"Idea to Production\" with stages plan/execute/release; release = Port approval then pr-releaser merges (as in PR #6 bug-line.yaml); reuse registry agents spec-writer (plan) and coder (execute); <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-ticket-bot; github token_secret ACME_DESK_GIT_TOKEN."
+{ echo "# GENERATED from port-labs/port-factory-cli examples/feature-line.yaml @ 775aa54 (PR #4). Overlay: line ticket \"Idea to Production\" with stages plan/execute/release; release = Port approval then feature-releaser merges (as in PR #6 bug-line.yaml); Kevin's agents feature-planner/feature-builder plus feature-releaser; stage execute titled Build; <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-ticket-bot; github token_secret ACME_DESK_GIT_TOKEN."
   echo "# Regenerate with ./render.sh; never edit by hand."
   sed 's#https://github.com/<org>/<repo>#https://github.com/port-demo/acme-desk#g; s#<org>/<repo>#port-demo/acme-desk#g; s#factory-bot@serviceaccounts#acme-ticket-bot@serviceaccounts#g; s#title: Factory Bot#title: Acme Ticket Bot#; s#\[platform_team\]#[acme_desk_app_team]#g' "$src"; } > "$out"
 python3 - "$out" <<'P'
@@ -19,13 +19,10 @@ sub("  identifier: features\n  title: Feature Delivery\n", "  identifier: ticket
 sub("""    Turns a feature request into a human-approved implementation plan, an agent-built pull request
     with tests, and a reviewed change ready to merge.""", """    Takes an idea from a human-approved implementation plan to an agent-built pull request with tests,
     then a human approval in Port, after which an agent merges it.""")
-# Reuse the registry's agents: spec-writer plans, coder executes (their Anthropic agents already exist).
-s = re.sub(r"\n  feature-planner:\n(?:    .*\n|\n)*?(?=\n  \S)", "\n", s, count=1)
-s = re.sub(r"\n  feature-builder:\n(?:    .*\n|\n)*?(?=\nservice_accounts:)", "\n", s, count=1)
-sub("      agent: feature-planner\n", "      agent: spec-writer\n")
-sub("      agent: feature-builder\n", "      agent: coder\n")
-sub("agents:\n\n", """agents:
-  pr-releaser:
+# Kevin's agents stay as he named them (feature-planner, feature-builder); the Release agent follows his naming.
+sub("    port_mcp: true\n\nservice_accounts:", """    port_mcp: true
+
+  feature-releaser:
     description: Verifies a human-approved pull request is ready and merges it via GitHub MCP.
     system_prompt: |
       You are a release agent merging human-approved pull requests in a Port Software Factory line.
@@ -36,16 +33,17 @@ sub("agents:\n\n", """agents:
 
       Always finish by calling report_work_item with your outcome and structured artifacts.
     port_mcp: true
-""")
+
+service_accounts:""")
 # Implement -> Execute
-sub("    - identifier: implement\n      title: Implement\n", "    - identifier: execute\n      title: Execute\n")
+sub("    - identifier: implement\n      title: Implement\n", "    - identifier: execute\n      title: Build\n")  # Matar: title "Build", id stays execute (Kevin)
 # Review -> Release (Kevin's PR #6 pattern)
 i = s.index("    - identifier: review\n")
 s = s[:i] + """    - identifier: release
       title: Release
       description: Waits for human approval of the pull request in Port, then verifies checks and merges it via GitHub MCP.
       executor: claude_managed_agent
-      agent: pr-releaser
+      agent: feature-releaser
       executor_settings:
         execution_identity:
           type: service_account
@@ -80,7 +78,7 @@ s = s[:i] + """    - identifier: release
             ### Verification
             {{ .workItem.artifacts.verification }}
 
-            Approve to merge this pull request, or reject with feedback to send it back to Execute.
+            Approve to merge this pull request, or reject with feedback to send it back to Build.
           show_artifacts: []
           reject_to: execute
         - identifier: artifacts
@@ -98,4 +96,4 @@ s = s[:i] + """    - identifier: release
 """
 open(p,'w').write(s)
 P
-grep -q '^  identifier: ticket$' "$out"; ! grep -v '^#' "$out" | grep -q '<org>\|platform_team\|feature-planner\|feature-builder'
+grep -q '^  identifier: ticket$' "$out"; ! grep -v '^#' "$out" | grep -q '<org>\|platform_team\|pr-releaser\|spec-writer'

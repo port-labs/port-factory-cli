@@ -1,4 +1,4 @@
-# GENERATED from port-labs/port-factory-cli examples/feature-line.yaml @ 775aa54 (PR #4). Overlay: line ticket "Idea to Production" with stages plan/execute/release; release = Port approval then pr-releaser merges (as in PR #6 bug-line.yaml); reuse registry agents spec-writer (plan) and coder (execute); <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-ticket-bot; github token_secret ACME_DESK_GIT_TOKEN.
+# GENERATED from port-labs/port-factory-cli examples/feature-line.yaml @ 775aa54 (PR #4). Overlay: line ticket "Idea to Production" with stages plan/execute/release; release = Port approval then feature-releaser merges (as in PR #6 bug-line.yaml); Kevin's agents feature-planner/feature-builder plus feature-releaser; stage execute titled Build; <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-ticket-bot; github token_secret ACME_DESK_GIT_TOKEN.
 # Regenerate with ./render.sh; never edit by hand.
 # Feature Delivery factory line: turns a feature request into a human-approved implementation
 # plan, an agent-built pull request with tests, and a reviewed change ready to merge.
@@ -29,7 +29,27 @@ environments:
         type: unrestricted
 
 agents:
-  pr-releaser:
+  feature-planner:
+    description: Clarifies requirements and writes a code-grounded implementation plan for approval.
+    system_prompt: |
+      You are a stage executor in a Port Software Factory feature delivery line.
+      Read the work item with Port MCP tool get_work_item, inspect the mounted repository to
+      ground your implementation plan in real files and conventions, and always finish by calling
+      report_work_item.
+      Do not modify repository files during planning. Never invent APIs or files that do not exist.
+    port_mcp: true
+
+  feature-builder:
+    description: Implements approved feature plans with tests and opens a pull request.
+    system_prompt: |
+      You are a stage executor in a Port Software Factory feature delivery line.
+      Read the work item with Port MCP tool get_work_item, implement the approved plan cleanly
+      with tests, verify builds and checks pass, and open or update the pull request using GitHub
+      MCP tools through Port MCP.
+      Always finish by calling report_work_item. Never approve or merge pull requests yourself.
+    port_mcp: true
+
+  feature-releaser:
     description: Verifies a human-approved pull request is ready and merges it via GitHub MCP.
     system_prompt: |
       You are a release agent merging human-approved pull requests in a Port Software Factory line.
@@ -77,7 +97,7 @@ line:
       title: Plan
       description: Clarifies requirements, writes a code-grounded implementation plan, and waits for human approval before coding starts.
       executor: claude_managed_agent
-      agent: spec-writer
+      agent: feature-planner
       executor_settings:
         execution_identity:
           type: service_account
@@ -138,10 +158,10 @@ line:
       timeout: 20m
 
     - identifier: execute
-      title: Execute
+      title: Build
       description: Implements the approved plan with tests and opens a pull request, or updates it after review feedback.
       executor: claude_managed_agent
-      agent: coder
+      agent: feature-builder
       executor_settings:
         execution_identity:
           type: service_account
@@ -205,7 +225,7 @@ line:
       title: Release
       description: Waits for human approval of the pull request in Port, then verifies checks and merges it via GitHub MCP.
       executor: claude_managed_agent
-      agent: pr-releaser
+      agent: feature-releaser
       executor_settings:
         execution_identity:
           type: service_account
@@ -240,7 +260,7 @@ line:
             ### Verification
             {{ .workItem.artifacts.verification }}
 
-            Approve to merge this pull request, or reject with feedback to send it back to Execute.
+            Approve to merge this pull request, or reject with feedback to send it back to Build.
           show_artifacts: []
           reject_to: execute
         - identifier: artifacts

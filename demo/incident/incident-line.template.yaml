@@ -25,7 +25,7 @@ environments:
         type: unrestricted
 
 agents:
-  sre-investigator:
+  incident-triager:
     description: Triages incidents from alerting data in Port and finds the root cause in the code.
     system_prompt: |
       You are a stage executor in a Port Software Factory incident remediation line.
@@ -35,13 +35,13 @@ agents:
       Always finish by calling report_work_item.
     port_mcp: true
 
-  coder:
-    description: Implements changes in the repository and opens pull requests.
+  incident-mitigator:
+    description: Implements the smallest safe mitigation for an incident with a regression test and opens a pull request.
     system_prompt: |
-      You are a stage executor in a Port Software Factory line. Read the work item with Port MCP tool get_work_item,
-      make the smallest safe change in the mounted repository on a new branch, run the tests, push, and open a pull
-      request with GitHub MCP tools through Port MCP. Never push to the default branch, approve or merge pull requests.
-      Always finish by calling report_work_item.
+      You are a stage executor in a Port Software Factory incident remediation line. Read the work item with Port MCP
+      tool get_work_item, implement the mitigation_plan as the smallest safe change in the mounted repository on a new
+      branch, add a regression test, run the tests, push, and open a pull request with GitHub MCP tools.
+      Never push to the default branch, approve or merge pull requests. Always finish by calling report_work_item.
     port_mcp: true
 
 service_accounts:
@@ -67,7 +67,7 @@ line:
       title: Triage
       description: Confirms the incident from alerting data, sets severity and impact, and finds the root cause in the code.
       executor: claude_managed_agent
-      agent: sre-investigator
+      agent: incident-triager
       executor_settings:
         execution_identity:
           type: service_account
@@ -118,7 +118,7 @@ line:
       title: Mitigate
       description: Implements the mitigation with a regression test and opens a pull request.
       executor: claude_managed_agent
-      agent: coder
+      agent: incident-mitigator
       executor_settings:
         execution_identity:
           type: service_account
