@@ -113,7 +113,7 @@ const printPlan = (
 		console.log(`  line ${lineIdentifier}: ${checks.lineExists ? 'update' : 'create'}`);
 	}
 	for (const plan of intake) {
-		console.log(`  intake jira (${plan.installationId}): ${plan.action}, query: ${plan.query}`);
+		console.log(`  intake ${plan.type} (${plan.installationId}): ${plan.action}, query: ${plan.query}`);
 	}
 	for (const warning of warnings) {
 		console.warn(`  warning: ${warning}`);
@@ -232,7 +232,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 			JSON.stringify(buildLine(spec, knownIdsFromAnthropic(anthropicPlan), claudeInstallationId(claudeInstall)), null, 2),
 		);
 		for (const intakePlan of intake.plans) {
-			console.log(`\nIntake resource for Jira integration ${intakePlan.installationId}:`);
+			console.log(`\nIntake resource for ${intakePlan.label} integration ${intakePlan.installationId}:`);
 			console.log(JSON.stringify(intakePlan.resource, null, 2));
 		}
 		console.log('\nDry run: nothing was changed.');
