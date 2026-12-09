@@ -46,6 +46,9 @@ node --env-file=.env bin/factory-cli.js install examples/bug-line.yaml --dry-run
 - **Port org setup:** Port support must enable the `SOFTWARE_FACTORY` feature flag, and an org admin must install the factory blueprints (`POST /v1/blueprints/system/software-factory`). `install` checks both before writing.
 - **Custom workflows:** Workflows used by `custom_workflow` stages must exist in Port or be declared under `workflows` in the same file.
 - **Devin stages:** Lines using `devin_managed_agent` stages or `enablePortMcp` workflow nodes need a Devin Ocean integration (with actions processing enabled) and Port MCP configured in Devin Customize with `Authorization` set to `Bearer ${MCP_PORT_TOKEN}`.
+- **Cursor stages:** Lines using `cursor_managed_agent` stages need a Cursor Cloud Agents integration (`cursor-cloud-agents`, with actions processing enabled). Each stage must set `executor_settings.repository` or `executor_settings.prUrl` and `executor_settings.execution_identity` (so Port can inject Port MCP).
+- **Foundry stages:** Lines using `foundry_managed_agent` stages need an Azure Ocean integration (`azure`, with actions processing enabled). Each stage must set `executor_settings.project_arm_id` and `executor_settings.agent_id` (and `executor_settings.execution_identity` when `enable_port_mcp` is enabled).
+- **Factory.ai stages:** Lines using `factory_ai_managed_agent` stages need a Factory.ai Ocean integration (`factory-ai`, with actions processing enabled). Each stage must set either `executor_settings.environment_id` or `executor_settings.computer_id` (not both). Port MCP must be configured in Factory.ai for the Droid because the integration does not inject a Port token.
 
 ## Commands
 
@@ -67,7 +70,7 @@ Run commands with `npx github:port-labs/port-factory-cli <command>` (without clo
 | Variable | Required | Description |
 | --- | --- | --- |
 | `PORT_CLIENT_ID`, `PORT_CLIENT_SECRET` | Yes | Port org admin credentials. |
-| `ANTHROPIC_API_KEY` | For Claude | Needed for `template` and for `install` when YAML uses `agents`, `environments`, or `claude_managed_agent` stages. Not needed for Devin-only or shared files. |
+| `ANTHROPIC_API_KEY` | For Claude | Needed for `template` and for `install` when YAML uses `agents`, `environments`, or `claude_managed_agent` stages. Not needed for non-Claude executors (`devin_managed_agent`, `cursor_managed_agent`, `foundry_managed_agent`, `factory_ai_managed_agent`) or shared files. |
 | `PORT_REGION` | No | `eu` (default) or `us`. |
 | `PORT_API_URL`, `PORT_MCP_URL` | No | Override the region's API or MCP URL. |
 | `GITHUB_TOKEN` | No | Fallback GitHub token when installing the Claude integration without a `github` section. |
@@ -200,7 +203,7 @@ A Claude stage's `executor_settings.execution_identity` names the service accoun
 
 1. **GitHub MCP server** (unless `mcp: false`): Upserts `_mcp_server` (`github` by default) pointing to `https://api.githubcopilot.com/mcp/` with `Authorization: {{ .secrets["<token_secret>"] }}`, `allowed_tools` (defaults to PR tools), optional `headers`, and `exposed: true`. Because `allowed_tools` only filters tools the server exposes, enable non-default toolsets (such as Actions) via `mcp.headers` (for example `X-MCP-Toolsets: "default,actions"`).
 2. **Account connections:** Connects every service account in the file to the MCP server and verifies usability. Rotates client credentials (`POST /v1/rotate-credentials/<email>`) for existing accounts to authenticate the connection; factory runs still mint short-lived tokens.
-3. **Repo mounts:** Sets `executor_settings.git_access_token: <token_secret>` on every Claude stage without one, so mounted `session.resources` repos clone and push with the fresh secret.
+3. **Repo mounts:** Sets `executor_settings.git_access_token: <token_secret>` on every Claude and Foundry stage without one, so mounted repos clone and push with the fresh secret.
 
 ### Jira intake
 
@@ -247,6 +250,9 @@ permissions:
 
 - [examples/bug-line.yaml](examples/bug-line.yaml) - Full Claude line with workflows, optional GitHub MCP, and Jira intake
 - [examples/devin-line.yaml](examples/devin-line.yaml) - Minimal Devin line
+- [examples/cursor-line.yaml](examples/cursor-line.yaml) - Minimal Cursor Cloud Agents line
+- [examples/foundry-line.yaml](examples/foundry-line.yaml) - Minimal Azure AI Foundry line
+- [examples/factory-ai-line.yaml](examples/factory-ai-line.yaml) - Minimal Factory.ai Droid line
 - [examples/ux-improvements.yaml](examples/ux-improvements.yaml) - Multi-stage Claude line
 - [examples/blueprints.yaml](examples/blueprints.yaml) - Shared org-wide blueprints
 - [examples/permissions.yaml](examples/permissions.yaml) - Shared blueprint permissions

@@ -1,9 +1,15 @@
 import type { StageSpec } from './spec.ts';
 
-export const stageInstallationId = (settings: Record<string, unknown> | undefined): string | undefined => {
-	const id = settings?.installation_id;
-	return typeof id === 'string' && id.length > 0 ? id : undefined;
+export const nonEmptyString = (
+	settings: Record<string, unknown> | undefined,
+	key: string,
+): string | undefined => {
+	const value = settings?.[key];
+	return typeof value === 'string' && value.length > 0 ? value : undefined;
 };
+
+export const stageInstallationId = (settings: Record<string, unknown> | undefined): string | undefined =>
+	nonEmptyString(settings, 'installation_id');
 
 export const hasExecutionIdentity = (settings: Record<string, unknown> | undefined): boolean => {
 	const identity = settings?.execution_identity;
