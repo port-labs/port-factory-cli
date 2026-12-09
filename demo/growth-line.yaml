@@ -1,0 +1,144 @@
+# Growth Experiments line (a demo line of our own; no template yet). Hand-written source of truth; install with
+#   node bin/factory-cli.js install demo/growth-line.yaml [--dry-run]
+# Same working pattern as the Bugs line: Claude managed agents through claude-mngd-agnts, git via the
+# ACME_DESK_GIT_TOKEN Port secret, review completes when the PR is merged in GitHub.
+# Intake: the line's native "+ Factory Work item" (title = experiment name, description = hypothesis, page,
+# primary metric, audience).
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory: {}
+
+agents:
+  spec-writer:
+    description: Writes product specs and experiment designs for Acme Desk.
+    system_prompt: |
+      You are spec-writer, a product spec agent in a Port software factory line for Acme Desk, a small support-desk
+      web app (repo port-demo/acme-desk, Next.js under app/). You never change code. Read the work item with the Port
+      MCP tool get_work_item, do what the current stage asks, and report your result with report_work_item, putting
+      each artifact the stage asks for in artifacts. Be concise and concrete; write markdown.
+  coder:
+    description: Implements changes in port-demo/acme-desk and opens pull requests.
+    system_prompt: |
+      You are coder, a software engineer agent in a Port software factory line. The repo port-demo/acme-desk is
+      mounted in your session (Next.js app under app/, node:test tests in app/tests, Terraform under infra/).
+      Read the work item with the Port MCP tool get_work_item. Work on a new branch named claude/<short-slug>-<work item id>,
+      keep the change small, run `cd app && npm ci && npm test` before you push, push the branch, and open a pull
+      request against main with the GitHub MCP tools (title = the change, body = what and why, link the work item).
+      Never push to main. Report with report_work_item, with the pull request URL in artifacts.pr_url.
+
+github:
+  token_secret: ACME_DESK_GIT_TOKEN
+  mcp: {}
+
+line:
+  identifier: growth_experiments
+  title: Growth Experiments
+  description: >-
+    Takes a product hypothesis to a live, flagged experiment: an agent designs the experiment (variants, flag,
+    metrics, rollout), an agent builds it behind a feature flag that defaults to off and opens a pull request, and the
+    team reviews and merges it in GitHub. File an experiment with "+ Factory Work item": a short name as the title and,
+    in the description, the hypothesis, the page, the primary metric and the audience.
+  team: [acme_desk_app_team]
+  stages:
+    - identifier: experiment_design
+      title: Experiment Design
+      description: Turns the hypothesis into variants, a flag name, the primary and guardrail metrics, the sample size and the rollout plan.
+      executor: claude_managed_agent
+      agent: spec-writer
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-growth-bot@serviceaccounts.getport.io
+      instructions: >-
+        Design an A/B experiment for this request in the Acme Desk app. Read the work item title and description
+        (hypothesis, page, primary metric, audience). You may look at port-demo/acme-desk (app/src) to ground the design.
+        Report artifacts: experiment_design (markdown: hypothesis, control vs variant, exactly what changes on which page,
+        primary metric, guardrail metric, analytics events to add, sample size or duration, rollout plan, acceptance
+        criteria), flag_name (snake_case starting with exp_, for example exp_inbox_quick_reply) and reviewer_login (a
+        GitHub login if the request names one, else an empty string). If the request is missing the hypothesis or the
+        page, report needs_info with your questions.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              experiment_design: { type: string, format: markdown, title: Experiment design }
+              flag_name: { type: string, title: Feature flag }
+              reviewer_login: { type: string, title: Reviewer, exposure: internal }
+            required: [experiment_design, flag_name]
+        - identifier: flag_name_valid
+          type: condition
+          on: output
+          expression: '(.workItem.artifacts.flag_name // "") | test("^exp_[a-z0-9_]+$")'
+        - identifier: clarify
+          type: human_input
+          kind: question
+          title: The experiment designer needs more information
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+      max_tries: 3
+      timeout: 15m
+
+    - identifier: build_behind_flag
+      title: Build Behind Flag
+      description: Adds the variant behind a feature flag that defaults to off, with analytics events and tests, and opens a pull request.
+      executor: claude_managed_agent
+      agent: coder
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-growth-bot@serviceaccounts.getport.io
+      instructions: >-
+        Build the experiment from the experiment_design artifact behind the feature flag named in flag_name.
+        Add the flag to app/src/config/flags.json with the value false (off by default) and read it from there; the
+        variant renders only when the flag is on, and when the URL has ?flags=<flag_name> so reviewers can preview it.
+        Keep the control behaviour unchanged when the flag is off. Add the analytics events from the design (a small
+        track() helper that logs is fine) and node:test tests for both flag states. Open one pull request against main
+        titled "Experiment <flag_name>: <short summary>" whose body has the design summary and the preview hint.
+        Report artifacts pr_url and before_after (markdown: what the user sees with the flag off and on).
+      session:
+        resources:
+          - { type: github_repository, url: 'https://github.com/port-demo/acme-desk' }
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              pr_url: { type: string, format: url, title: Pull request }
+              before_after: { type: string, format: markdown, title: Flag off vs on }
+            required: [pr_url]
+      max_tries: 3
+      timeout: 1h
+
+    - identifier: pm_review
+      title: PM Review
+      description: The team reviews the experiment in GitHub. Merging the pull request completes the review; closing it without merging sends the experiment back to Build Behind Flag.
+      executor: none
+      executor_settings: {}
+      checkpoints:
+        - identifier: pr_merged
+          type: entity_condition
+          title: Review the experiment
+          entity:
+            blueprint: _pull_request
+            match: { url: '{{ .workItem.artifacts.pr_url }}' }
+          pass_when:
+            combinator: and
+            rules:
+              - { property: provider_status, operator: '=', value: merged }
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - { property: provider_status, operator: '=', value: closed }
+              reason: 'The pull request was closed without merging.'
+          progress: 'Waiting for the pull request to be merged in GitHub (now {{ .entity.properties.provider_status // "not synced yet" }}).'
+          reject_to: build_behind_flag

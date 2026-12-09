@@ -1,4 +1,4 @@
-# GENERATED from port-labs/port-factory-cli examples/bug-line.yaml @ d4402e2. Overlay: github token_secret -> ACME_DESK_GIT_TOKEN; review completes on PR merge; agent names without demo- prefix; github token_secret enabled; <org>/<repo> -> port-demo/acme-desk; service accounts -> acme-* (template names are taken in another Port org).
+# GENERATED from port-labs/port-factory-cli examples/bug-line.yaml @ d4402e2. Overlay: owner acme_desk_app_team; github token_secret -> ACME_DESK_GIT_TOKEN; review completes on PR merge; agent names without demo- prefix; github token_secret enabled; <org>/<repo> -> port-demo/acme-desk; service accounts -> acme-* (template names are taken in another Port org).
 # Regenerate with ./render.sh; never edit by hand.
 # A line that takes a bug from triage to a reviewed fix.
 # Run: npx factory-cli install examples/bug-line.yaml --dry-run
@@ -83,7 +83,7 @@ line:
   description: >-
     Takes a bug report from triage to a reviewed fix: an agent triages and asks the reporter what is missing,
     a workflow reproduces the bug with a failing test, an agent fixes it, and a person reviews the fix.
-  team: [platform_team]
+  team: [acme_desk_app_team]
   stages:
     - identifier: triage
       title: Triage

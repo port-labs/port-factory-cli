@@ -2,7 +2,7 @@
 # Renders the onboarding template lines in ../examples into demo/ for the AI Software Factory demo org (repo port-demo/acme-desk).
 # The templates in ../examples stay untouched; every demo change is an overlay below.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); cli="$here/.."; ref=$(git -C "$cli" rev-parse --short HEAD)
+here=$(cd "$(dirname "$0")" && pwd); cli="$here/.."; ref=$(git -C "$cli" log -1 --format=%h -- examples)  # last template commit, stable across demo/ commits
 for f in bug-line; do
   { echo "# GENERATED from port-labs/port-factory-cli examples/$f.yaml @ $ref. Overlay: <org>/<repo> -> port-demo/acme-desk; service accounts -> acme-* (template names are taken in another Port org)."
     echo "# Regenerate with ./render.sh; never edit by hand."
@@ -67,3 +67,8 @@ sed -i '1s/Overlay: /Overlay: review completes on PR merge; /' "$here/bug-line.y
 sed -i 's/^  token_secret: __GITHUB_OCEAN_GITHUB_OCEAN_PORT_DEMO_ACCESS_TOKEN$/  token_secret: ACME_DESK_GIT_TOKEN/' "$here/bug-line.yaml"
 grep -q '^  token_secret: ACME_DESK_GIT_TOKEN$' "$here/bug-line.yaml"
 sed -i '1s/Overlay: /Overlay: github token_secret -> ACME_DESK_GIT_TOKEN; /' "$here/bug-line.yaml"
+# Overlay 6: ownership. The developer persona's team (Acme Desk app team) owns Bugs; anyone in it can file work items
+# on every line (demo/permissions.yaml), and approvals stay with each line's owning team.
+sed -i 's/^  team: \[platform_team\]$/  team: [acme_desk_app_team]/' "$here/bug-line.yaml"
+grep -q '^  team: \[acme_desk_app_team\]$' "$here/bug-line.yaml"
+sed -i '1s/Overlay: /Overlay: owner acme_desk_app_team; /' "$here/bug-line.yaml"

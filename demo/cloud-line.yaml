@@ -1,0 +1,145 @@
+# Cloud Provisioning line (a demo line of our own; no template yet). Hand-written source of truth; install with
+#   node bin/factory-cli.js install demo/cloud-line.yaml [--dry-run]
+# Owner: platform_team. Terraform lives in port-demo/acme-desk infra/. Production/high-risk approval via human_input `when`.
+# Intake: native "+ Factory Work item".
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory: {}
+
+agents:
+  platform-agent:
+    description: Platform engineering agent for Acme cloud requests and self-service operations.
+    system_prompt: |
+      You are platform-agent, a platform engineering agent in a Port software factory line for Acme. Infrastructure
+      lives in port-demo/acme-desk under infra/: Terraform modules in infra/modules (s3_bucket, sqs_queue, postgres,
+      redis) and one root per environment in infra/envs/dev and infra/envs/production (AWS provider pointed at
+      LocalStack). Read the work item with the Port MCP tool get_work_item, do what the current stage asks, and report
+      with report_work_item, putting each artifact the stage asks for in artifacts. Never push to main; secrets by name only.
+
+github:
+  token_secret: ACME_DESK_GIT_TOKEN
+  mcp: {}
+
+line:
+  identifier: cloud_provisioning
+  title: Cloud Provisioning
+  description: >-
+    Takes a cloud resource request to provisioned Terraform: an agent validates it against policy and picks the
+    module, an agent writes the Terraform and opens a pull request, and the platform team merges it in GitHub.
+    Production requests also need the platform team's approval in Port first. File a request with
+    "+ Factory Work item": the resource as the title and, in the description, the type (S3 bucket, SQS queue,
+    Postgres, Redis), the environment (dev or production), the size and the owning service.
+  team: [platform_team]
+  stages:
+    - identifier: validate_request
+      title: Validate Request
+      description: Checks the request against policy (environment, allowed sizes, data class, naming, quota) and picks the Terraform module.
+      executor: claude_managed_agent
+      agent: platform-agent
+      executor_settings: &ident
+        execution_identity:
+          type: service_account
+          identifier: acme-cloud-bot@serviceaccounts.getport.io
+      instructions: >-
+        Validate this cloud resource request. Policy: environment is dev or production; modules are s3_bucket,
+        sqs_queue, postgres, redis (read infra/modules in port-demo/acme-desk with the GitHub MCP tools for their
+        variables); names are lowercase letters, digits and dashes, at most 40 characters; postgres and redis in dev
+        use the smallest size; anything holding customer data is data class confidential. Redesign an out-of-policy
+        request to fit policy and say what you changed. Report artifacts: validation (markdown: the request, policy
+        checks with pass/changed, the final design), environment ("dev" or "production"), module (one of the four),
+        resource_name, and reviewer_login (a GitHub login if the request names one, else an empty string). If the
+        resource type or environment can't be inferred, report needs_info with your questions.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              validation: { type: string, format: markdown, title: Validation }
+              environment: { type: string, enum: [dev, production], title: Environment }
+              module: { type: string, enum: [s3_bucket, sqs_queue, postgres, redis], title: Terraform module }
+              resource_name: { type: string, title: Resource name }
+              reviewer_login: { type: string, title: Reviewer, exposure: internal }
+            required: [validation, environment, module, resource_name]
+        - identifier: clarify
+          type: human_input
+          kind: question
+          title: The platform agent needs more information
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+      max_tries: 3
+      timeout: 15m
+
+    - identifier: terraform_plan
+      title: Terraform Plan
+      description: Writes the Terraform for the request from the module and opens a pull request; CI validates it.
+      executor: claude_managed_agent
+      agent: platform-agent
+      executor_settings: *ident
+      instructions: >-
+        Write the Terraform for this request: add infra/envs/<environment>/request-<resource_name>.tf with one module
+        block that uses ../../modules/<module> with the variables from validation (environment = local.environment),
+        plus an output. Run `terraform fmt` and, if terraform is available, `terraform init -backend=false && terraform
+        validate` in that env folder. Open one pull request against main titled "Provision <module> <resource_name>
+        (<environment>)" with a body that lists the resources it creates, the estimated monthly cost and the risk.
+        Report artifacts: pr_url, plan_summary (markdown: resources to add/change/destroy), monthly_cost_usd (a number
+        as a string, a rough estimate), destroys ("0" unless resources are destroyed) and risk_level ("low" only for dev
+        with cost under 50 and nothing destroyed, else "high").
+      session:
+        resources:
+          - { type: github_repository, url: 'https://github.com/port-demo/acme-desk' }
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              pr_url: { type: string, format: url, title: Pull request }
+              plan_summary: { type: string, format: markdown, title: Plan summary }
+              monthly_cost_usd: { type: string, title: Monthly cost (USD) }
+              destroys: { type: string, title: Resources destroyed }
+              risk_level: { type: string, enum: [low, high], title: Risk }
+            required: [pr_url, plan_summary, risk_level]
+      max_tries: 3
+      timeout: 1h
+
+    - identifier: platform_approval
+      title: Platform Approval
+      description: >-
+        Production or high-risk requests need the platform team's approval in Port first. Merging the pull request in
+        GitHub completes the stage; closing it without merging sends the request back to Terraform Plan.
+      executor: none
+      executor_settings: {}
+      checkpoints:
+        - identifier: approve_production
+          type: human_input
+          kind: approval
+          title: Approve this production cloud change
+          on: input
+          when: '.workItem.artifacts.environment == "production" or .workItem.artifacts.risk_level == "high"'
+          responders: { teams: [platform_team] }
+          reject_to: terraform_plan
+        - identifier: pr_merged
+          type: entity_condition
+          title: Merge the Terraform pull request
+          entity:
+            blueprint: _pull_request
+            match: { url: '{{ .workItem.artifacts.pr_url }}' }
+          pass_when:
+            combinator: and
+            rules:
+              - { property: provider_status, operator: '=', value: merged }
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - { property: provider_status, operator: '=', value: closed }
+              reason: 'The pull request was closed without merging.'
+          progress: 'Waiting for the pull request to be merged in GitHub (now {{ .entity.properties.provider_status // "not synced yet" }}).'
+          reject_to: terraform_plan
