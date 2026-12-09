@@ -1,0 +1,257 @@
+# GENERATED from port-labs/port-factory-cli examples/feature-line.yaml @ 775aa54 (PR #4). Overlay: line ticket "Idea to Production" with stages plan/execute/release; release = Port approval then pr-releaser merges (as in PR #6 bug-line.yaml); reuse registry agents spec-writer (plan) and coder (execute); <org>/<repo> -> port-demo/acme-desk; owner and approvers acme_desk_app_team; service account acme-ticket-bot; github token_secret ACME_DESK_GIT_TOKEN.
+# Regenerate with ./render.sh; never edit by hand.
+# Feature Delivery factory line: turns a feature request into a human-approved implementation
+# plan, an agent-built pull request with tests, and a reviewed change ready to merge.
+#
+# Quickstart:
+#   npx factory-cli install examples/feature-line.yaml --dry-run
+#   npx factory-cli install examples/feature-line.yaml
+#
+# Before installing, customize these placeholders:
+#   1. Replace https://github.com/port-demo/acme-desk with your repository URL.
+#   2. Replace platform_team with your Port team identifier (line ownership, plan and PR approvals).
+#   3. Uncomment `github:` with your Port GitHub Ocean token secret so agents can clone private
+#      repos and open pull requests through Port MCP (or provide GITHUB_TOKEN on install).
+#   4. Grant acme-ticket-bot@serviceaccounts.getport.io permission to update _factory_work_item
+#      (see examples/permissions.yaml, or change its role below to Admin for quick setup).
+#   5. Optional: uncomment `intake:` to file matching Jira stories/features onto this line.
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory:
+    description: Shared cloud environment for Port Software Factory lines.
+    config:
+      type: cloud
+      networking:
+        type: unrestricted
+
+agents:
+  pr-releaser:
+    description: Verifies a human-approved pull request is ready and merges it via GitHub MCP.
+    system_prompt: |
+      You are a release agent merging human-approved pull requests in a Port Software Factory line.
+
+      Call get_work_item first, inspect the pull request via GitHub MCP tools to confirm it is
+      open, conflict-free, and passing checks, then merge it. Never modify code or force-merge a
+      pull request with failing checks or conflicts.
+
+      Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
+service_accounts:
+  acme-ticket-bot@serviceaccounts.getport.io:
+    title: Acme Ticket Bot
+    # Least-privileged default. Grant _factory_work_item update permissions via
+    # examples/permissions.yaml, or set role: Admin to get started without a permissions file.
+    role: Member
+
+# Optional: configure GitHub MCP so agents can open, read, and reply to pull requests using
+# Port's rotating GitHub app token (no personal access token or Anthropic vault required).
+github:
+  token_secret: ACME_DESK_GIT_TOKEN
+  mcp: {}
+
+# Optional: file matching Jira feature tickets onto this line automatically.
+# Keep intake queries mutually exclusive across lines so each issue maps to one line.
+# intake:
+#   - type: jira
+#     query: (.fields.issuetype.name == "Story" or .fields.issuetype.name == "Feature") and any(.fields.labels[]?; . == "factory")
+#     jql: issuetype in (Story, Feature) AND labels = factory
+#     # installation_id: jira  # required only when the org has multiple Jira integrations
+#     # source_url: '"https://my-site.atlassian.net/browse/" + .key'  # needed when .self uses api.atlassian.com
+
+line:
+  identifier: ticket
+  title: Idea to Production
+  description: >-
+    Takes an idea from a human-approved implementation plan to an agent-built pull request with tests,
+    then a human approval in Port, after which an agent merges it.
+  status: active
+  max_running: 10
+  team: [acme_desk_app_team]
+  stages:
+    - identifier: plan
+      title: Plan
+      description: Clarifies requirements, writes a code-grounded implementation plan, and waits for human approval before coding starts.
+      executor: claude_managed_agent
+      agent: spec-writer
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-ticket-bot@serviceaccounts.getport.io
+      instructions: |
+        Write an implementation plan for this feature request grounded in the mounted repository (https://github.com/port-demo/acme-desk).
+
+        1. Call get_work_item first to read the feature request, earlier tries, answers to previous questions, and any rejection feedback from a prior plan review.
+        2. Inspect the repository to understand the relevant architecture, conventions, public interfaces, and test setup.
+        3. If requirements, UX/API expectations, or scope boundaries are ambiguous:
+           - Call report_work_item with outcome needs_info and concise questions (provide concrete options and a recommendation for each).
+           - Cite the files you checked.
+        4. On a retry after a rejected plan, read the rejection reason from the previous try, revise the earlier implementation_plan to address every point, and briefly note what changed instead of starting over.
+        5. When requirements are clear, call report_work_item with outcome success and implementation_plan (markdown) covering:
+           - Goal and scope (including what is explicitly out of scope)
+           - Proposed design and changes per module/file (with real file paths)
+           - API, schema, or UX changes (if any)
+           - Test plan and verification commands
+           - Edge cases, risks, and documentation updates
+
+        Keep the plan proportional to the change. Do not modify repository files during planning.
+        Never exit without calling report_work_item.
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/port-demo/acme-desk
+      checkpoints:
+        - identifier: clarify
+          type: human_input
+          kind: question
+          title: Feature planning needs clarification
+          on: output
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              implementation_plan:
+                type: string
+                format: markdown
+                title: Implementation plan
+                description: Code-grounded design, file-level change list, test plan, and scope boundaries
+            required: [implementation_plan]
+        - identifier: approve_plan
+          type: human_input
+          kind: approval
+          title: Approve the implementation plan
+          on: output
+          responders:
+            teams: [acme_desk_app_team]
+      max_tries: 4
+      timeout: 20m
+
+    - identifier: execute
+      title: Execute
+      description: Implements the approved plan with tests and opens a pull request, or updates it after review feedback.
+      executor: claude_managed_agent
+      agent: coder
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-ticket-bot@serviceaccounts.getport.io
+      instructions: |
+        Implement the approved implementation_plan in the mounted repository (https://github.com/port-demo/acme-desk), or update the existing pull request when this is a retry after review.
+
+        Call get_work_item first to read the feature request, implementation_plan, existing pr_url (if any), and any rejection reason from the previous try.
+
+        If a pr_url already exists (retry after review):
+        1. Check out the pull request's existing branch.
+        2. Read the rejection reason and any PR review comments using GitHub MCP (github_pull_request_read).
+        3. Address every review comment and check failure on that branch, re-run verification checks, commit, and push.
+        4. Reply to each review thread you acted on using github_add_reply_to_pull_request_comment with what changed and the short commit SHA.
+        5. If the PR was closed without merging, do not open a new PR; report failed with that reason.
+
+        If there is no pr_url yet:
+        1. Create a branch from the default branch (for example, feat/<short-slug>).
+        2. Implement the feature following the approved implementation_plan and the repository's existing conventions. If you hit a blocker or major conflict with the approved plan, report failed with details rather than silently changing scope.
+        3. Write unit/integration tests covering the acceptance criteria and edge cases from the test plan. Update docs if the feature adds user-facing behavior or configuration.
+        4. Run the repository's build, lint, typecheck, and test suite. Fix any failures your changes introduce.
+        5. Commit, push the branch, and open a pull request using GitHub MCP (github_create_pull_request) with a clear summary, key changes, and verification results.
+
+        Use git in the sandbox for branches, commits, and pushes, and GitHub MCP tools for pull request operations.
+        Never approve or merge the pull request yourself. Do not fabricate a PR or test results: if you cannot open a real PR, report failed with a clear reason.
+
+        Call report_work_item with outcome success and:
+        - pr_url: pull request URL (required)
+        - implementation_summary: markdown summary of what was built and any minor adjustments from the plan (required)
+        - verification: markdown summary of tests and verification commands run (required)
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/port-demo/acme-desk
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              pr_url:
+                type: string
+                format: url
+                title: Pull request
+                description: Pull request implementing the approved feature plan
+              implementation_summary:
+                type: string
+                format: markdown
+                title: Implementation summary
+                description: Summary of changes made and any minor adjustments from the plan
+              verification:
+                type: string
+                format: markdown
+                title: Verification
+                description: Tests, lint, typecheck, and build results
+            required: [pr_url, implementation_summary, verification]
+      max_tries: 4
+      timeout: 2h
+
+    - identifier: release
+      title: Release
+      description: Waits for human approval of the pull request in Port, then verifies checks and merges it via GitHub MCP.
+      executor: claude_managed_agent
+      agent: pr-releaser
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-ticket-bot@serviceaccounts.getport.io
+      instructions: |
+        Merge the approved pull request at {{ .workItem.artifacts.pr_url }} in https://github.com/port-demo/acme-desk.
+
+        1. Call get_work_item to confirm the latest pr_url and approval state.
+        2. Inspect the pull request via GitHub MCP (github_pull_request_read) to verify it is open, mergeable, and checks pass.
+        3. If the pull request is already merged, report success with its merge commit SHA or URL.
+        4. If the pull request has failing checks, merge conflicts, or was closed without merging, report failed with a clear reason instead of force-merging.
+        5. Merge the pull request via GitHub MCP (github_merge_pull_request) and call report_work_item with outcome success and:
+           - merge_result: merge commit SHA or URL confirming the merge (required)
+      checkpoints:
+        - identifier: approve_pr
+          type: human_input
+          kind: approval
+          title: Review and approve the pull request
+          on: input
+          responders:
+            teams: [acme_desk_app_team]
+          notify:
+            email: true
+          message: |
+            Review the pull request for **{{ .workItem.title }}** against the approved plan before merging.
+
+            - **Pull request:** {{ .workItem.artifacts.pr_url }}
+
+            ### Implementation summary
+            {{ .workItem.artifacts.implementation_summary }}
+
+            ### Verification
+            {{ .workItem.artifacts.verification }}
+
+            Approve to merge this pull request, or reject with feedback to send it back to Execute.
+          show_artifacts: []
+          reject_to: execute
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              merge_result:
+                type: string
+                title: Merge result
+                description: Merge commit SHA or URL confirming the pull request was merged
+            required: [merge_result]
+      max_tries: 2
+      timeout: 15m

@@ -1,52 +1,50 @@
 # demo/
 
 The lines we run in the **AI Software Factory** demo org (Port EU), all working on the demo repo `port-demo/acme-desk`
-(`app/` Next.js, `infra/` Terraform). Nothing here changes `../examples`.
+(`app/` Next.js, `infra/` Terraform). Ids, stage names and titles follow Kevin's aligned set. Nothing here changes `../examples`.
 
-| Line | File | Owner team | Stages | Review |
+| Line (id) | Folder | Owner team | Stages (agent) | Gate |
 | --- | --- | --- | --- | --- |
-| Bugs (`bug`) | `bug-line.yaml` (generated from `../examples/bug-line.yaml` by `render.sh`) | `acme_desk_app_team` | Triage (bug-triager) → Reproduce (workflow) → Fix (bug-fixer, PR) → Review | PR merged in GitHub |
-| Growth Experiments (`growth_experiments`) | `growth-line.yaml` | `acme_desk_app_team` | Experiment Design (spec-writer) → Build Behind Flag (coder, PR) → PM Review | PR merged in GitHub |
-| Integrations (`integrations`) | `integrations-line.yaml` | `platform_team` | Plan (spec-writer) → Tech Spec (architect) → Build (coder, PR) → Dev Review | PR merged in GitHub |
-| Cloud Provisioning (`cloud_provisioning`) | `cloud-line.yaml` | `platform_team` | Validate Request (platform-agent) → Terraform Plan (platform-agent, PR on `infra/`) → Platform Approval | Platform team approves in Port only for production or high risk (`when`), then PR merged in GitHub |
+| Bug Resolution (`bug`) | `bug/` (rendered from PR #6 `examples/bug-line.yaml`) | `acme_desk_app_team` | Triage (bug-triager) → Fix (bug-fixer, PR) → Release (bug-releaser) | Kevin's: approval in Port, then the agent merges |
+| Idea to Production (`ticket`) | `ticket/` (rendered from PR #4 `examples/feature-line.yaml`) | `acme_desk_app_team` | Plan (spec-writer, plan approval in Port) → Execute (coder, PR) → Release (pr-releaser) | Kevin's: approval in Port, then the agent merges |
+| Vulnerability Remediation (`vulnerability`) | `vulnerability/` (rendered from PR #4 `examples/vulnerability-line.yaml`) | `security_team` | Triage (vulnerability-assessor) → Remediate (vulnerability-remediator, PR) → Release | Ours: merging the PR in GitHub completes Release |
+| Incident Remediation (`incident`) | `incident/` (our template, Kevin's style) | `sre_team` | Triage (sre-investigator, incl. root cause) → Mitigate (coder, PR) → Verify | Ours: on-call merges the PR in GitHub |
+| Support Escalations (`support`) | `support/` (our template, Kevin's style) | `support_team` | Triage (support-agent) → Resolve (coder, PR) → Close (support-agent writes the reply) | Ours: Close completes when the support lead merges the PR |
+| Cloud Provisioning (`cloud_provisioning`) | `cloud/` (hand-written, our one extra line) | `platform_team` | Validate Request → Terraform Plan (platform-agent, PR on `infra/`) → Platform Approval | Approval in Port only for production or high risk (`when`), then PR merged in GitHub |
 
-Bugs comes from Kevin's onboarding template and is rendered with overlays. Growth, Integrations and Cloud have no
-template yet, so their YAML is hand-written here; when a template lands, switch the line to a `render.sh` overlay.
-Kevin's Incident, Support and Vulnerabilities lines are added when they land in `../examples`.
+**Gate difference.** Kevin's Release is "human approval in Port, then the agent merges". Bug and Idea to Production use it.
+Vulnerability, Incident and Support keep our merge-based gate (an `entity_condition` on `_pull_request`, matched by the
+`pr_url` artifact: merged passes, closed unmerged sends the item back one stage) until we switch them over.
+
+**Known limit.** Support handles the fix path only: Resolve requires a pull request, so a reply-only ticket stops there.
 
 ## Intake
 
 Every line uses the native factory intake: the line's **Work items** tab → **+ Factory Work item** (title + description).
-The line descriptions say what to put in the description (for example hypothesis, page, metric and audience for Growth).
-Bugs also files Jira issues labelled `factory-test` (the template's Jira intake). No custom self-service actions.
+Each line's description says what to put in the description. No custom self-service actions.
 
 ## Persona and ownership
 
-The demo user is a developer on the **Acme Desk app team** (`acme_desk_app_team`), which owns Bugs and Growth.
-`permissions.yaml` lets that team (and each owning team) file work items on every line, while gates stay with each
-line's owning team. Teams needed in the org: `acme_desk_app_team`, `platform_team`, `sre_team`, `security_team`,
-`support_team`.
+The demo user is a developer on the **Acme Desk app team** (`acme_desk_app_team`), which owns Bug Resolution and Idea to
+Production. `_shared/permissions.yaml` lets that team (and each owning team) file work items on every line; gates stay
+with each line's owning team. Teams needed in the org: `acme_desk_app_team`, `platform_team`, `sre_team`,
+`security_team`, `support_team`. One service account per line: `acme-bug-bot@`, `acme-ticket-bot@`, `acme-security-bot@`,
+`acme-sre-bot@`, `acme-support-bot@`, `acme-cloud-bot@`.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
-| `render.sh` | Renders `../examples/bug-line.yaml` into `bug-line.yaml` with the overlays listed below. |
-| `bug-line.yaml` | Generated. Don't edit by hand; change `render.sh` and re-run it. |
-| `growth-line.yaml`, `integrations-line.yaml`, `cloud-line.yaml` | Our lines (hand-written). |
-| `permissions.yaml` | `_factory_work_item`: each line's service account can update/register; the teams above can file work items. |
+| `<line>/render.sh` | Renders the line's pinned template (`*.template.yaml`) into `<line>-line.yaml` with overlays; the header of the output lists them. |
+| `<line>/<line>-line.yaml` | Generated (except `cloud/`). Don't edit by hand; change the overlay and re-run. |
+| `_shared/overlay.py` | Shared overlay for Incident and Support (repo, owner, service account, GitHub token, merge gate, reuse existing agents). |
+| `_shared/permissions.yaml` | `_factory_work_item`: each line's service account can update/register; the teams above can file work items. |
+| `render.sh` | Re-renders all template-based lines. |
 
-## Bugs overlays (in `render.sh`)
-
-1. Repo `<org>/<repo>` → `port-demo/acme-desk`; service account `test-bot` → `acme-bug-bot` (the template name is taken).
-2. Enables the template's optional `github:` section (GitHub MCP server through Port + the stages' git token).
-3. Customer-facing names: `bug-triager`, `bug-fixer`, "Reproduce a bug" (no "demo" in anything a customer sees).
-4. Review: the human approval is replaced by an `entity_condition` on `_pull_request` (matched by the `pr_url` artifact). It passes when the PR is merged and sends the bug back to Fix when the PR is closed unmerged.
-5. GitHub token: the Port secret **`ACME_DESK_GIT_TOKEN`** (referenced by name). It is a fine-grained token with resource owner `port-demo` (not a user), only `acme-desk`, Contents + Pull requests read/write, lifetime ≤ 366 days (enterprise policy). The GitHub Ocean app token is Contents: read only, so it can't push.
-6. Owner: `acme_desk_app_team` instead of `platform_team`.
-
-Our lines use the same pattern: Claude managed agents through the `claude-mngd-agnts` integration, one service account
-per line (`acme-growth-bot@`, `acme-integrations-bot@`, `acme-cloud-bot@`), `ACME_DESK_GIT_TOKEN`, and review on merge.
+Common overlays: repo `<org>/<repo>` → `port-demo/acme-desk`; `platform_team` → the owning team; `factory-bot@` → the
+line's service account; the optional `github:` section enabled with the Port secret **`ACME_DESK_GIT_TOKEN`** (referenced
+by name; a fine-grained token owned by `port-demo`, only `acme-desk`, Contents + Pull requests read/write). Agents that
+already exist in the registry (`coder`, `spec-writer`) are reused instead of redefined.
 
 ## Render and install into the demo org
 
@@ -54,19 +52,19 @@ per line (`acme-growth-bot@`, `acme-integrations-bot@`, `acme-cloud-bot@`), `ACM
 ./demo/render.sh
 # Credentials of the demo org and keys, from your own environment (never commit them):
 #   PORT_CLIENT_ID, PORT_CLIENT_SECRET, ANTHROPIC_API_KEY
-for f in bug-line growth-line integrations-line cloud-line; do
+for f in bug/bug-line ticket/ticket-line vulnerability/vulnerability-line incident/incident-line support/support-line cloud/cloud-line; do
   node bin/factory-cli.js install demo/$f.yaml --dry-run && node bin/factory-cli.js install demo/$f.yaml
 done
-node bin/factory-cli.js install demo/permissions.yaml   # after the lines, so their service accounts exist
+node bin/factory-cli.js install demo/_shared/permissions.yaml   # after the lines, so their service accounts exist
 ```
 
+An update never removes stages; to change a line's stage list, delete the old stages first (or uninstall and reinstall).
 Before the first install, the demo org needs the GitHub Ocean integration on `port-demo`, the `ACME_DESK_GIT_TOKEN`
 secret and the teams above.
 
 ## Contributing (SEs)
 
-- Add a template line: add its name to the `for f in ...` loop in `render.sh` (or a new overlay block), re-run `render.sh`, commit the script and the output.
-- Add one of our lines: add a `<line>-line.yaml`, add its service account to `permissions.yaml`, and add a row above.
-- Change a template line: change an overlay, never the generated YAML or `../examples`.
+- Change a template line: change its overlay in `<line>/render.sh`, never the generated YAML or `../examples`.
+- When Kevin's template for a line lands in `../examples`, re-pin `<line>/*.template.yaml` and re-run `render.sh`.
+- Add a line: add a `<line>/` folder, add its service account to `_shared/permissions.yaml`, and add a row above.
 - Never commit secret values, client IDs, tokens or personal paths; reference Port secrets by name only.
-- Open a PR against this folder.

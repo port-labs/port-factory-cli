@@ -1,5 +1,5 @@
-# Cloud Provisioning line (a demo line of our own; no template yet). Hand-written source of truth; install with
-#   node bin/factory-cli.js install demo/cloud-line.yaml [--dry-run]
+# Cloud Provisioning line (our one extra line; no template yet). Hand-written source of truth; install with
+#   node bin/factory-cli.js install demo/cloud/cloud-line.yaml [--dry-run]
 # Owner: platform_team. Terraform lives in port-demo/acme-desk infra/. Production/high-risk approval via human_input `when`.
 # Intake: native "+ Factory Work item".
 

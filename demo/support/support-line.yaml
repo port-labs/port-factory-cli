@@ -1,0 +1,178 @@
+# GENERATED from support-line.template.yaml by render.sh. Overlay: <org>/<repo> -> port-demo/acme-desk; owner/reviewers support_team; service account acme-support-bot; github token_secret ACME_DESK_GIT_TOKEN; reuse existing agent coder.
+# Regenerate with ./render.sh; never edit by hand.
+# Support Escalations factory line (triage -> resolve -> close): triages an escalated customer ticket, fixes the
+# product with a small pull request, and closes the ticket with the final reply once the support lead merges the fix.
+# Written in the style of the port-factory-cli examples (template; render.sh fills the placeholders).
+#
+# Quickstart:
+#   npx factory-cli install support-line.yaml --dry-run
+#   npx factory-cli install support-line.yaml
+#
+# Before installing, customize these placeholders:
+#   1. Replace https://github.com/port-demo/acme-desk with your product repository URL.
+#   2. Replace platform_team with your Port team identifier (line ownership and the support lead review).
+#   3. Uncomment `github:` with a Port secret holding a GitHub token that can push branches and open pull requests.
+#   4. Grant acme-support-bot@serviceaccounts.getport.io permission to update _factory_work_item (see examples/permissions.yaml).
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory:
+    description: Shared cloud environment for Port Software Factory lines.
+    config:
+      type: cloud
+      networking:
+        type: unrestricted
+
+agents:
+  support-agent:
+    description: Categorizes customer tickets, drafts replies, and closes the loop with the customer.
+    system_prompt: |
+      You are a stage executor in a Port Software Factory customer support line.
+      Read the work item with Port MCP tool get_work_item. Use Port MCP to read the customer's account and recent
+      tickets in the catalog when they are referenced, and the product repository (read-only) to check how the product
+      behaves. Write replies that are friendly, short and specific. Never promise dates or features you cannot see.
+      Always finish by calling report_work_item.
+    port_mcp: true
+
+
+service_accounts:
+  acme-support-bot@serviceaccounts.getport.io:
+    title: Acme Support Bot
+    role: Member
+
+github:
+  token_secret: ACME_DESK_GIT_TOKEN
+  mcp: {}
+
+line:
+  identifier: support
+  title: Support Escalations
+  description: >-
+    Takes an escalated customer ticket to a resolved, answered ticket: an agent triages it and drafts the reply, an
+    agent fixes the product with a small pull request, and once the support lead merges it in GitHub an agent writes
+    the final reply and closes the ticket. File a ticket with "+ Factory Work item": the ticket subject as the title and, in the
+    description, the customer, the plan and the message as the customer wrote it.
+  max_running: 10
+  team: [support_team]
+  stages:
+    - identifier: triage
+      title: Triage
+      description: Picks the category and the resolution path and drafts the reply to the customer.
+      executor: claude_managed_agent
+      agent: support-agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-support-bot@serviceaccounts.getport.io
+      instructions: |
+        Triage this escalated customer ticket.
+        1. Call get_work_item to read the ticket.
+        2. Check the product (https://github.com/port-demo/acme-desk, read-only) to see whether the customer hit a bug.
+        3. Report success with: category (one of how_to, account, billing, bug), resolution_path (fix when it is a
+           small product bug we can fix in code, otherwise reply), summary (markdown: what the customer needs and what
+           you found, with file paths for bugs), and draft_reply (markdown: the reply to the customer).
+        If the ticket is too vague to act on, report needs_info with the questions to ask the customer.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              category: { type: string, enum: [how_to, account, billing, bug], title: Category }
+              resolution_path: { type: string, enum: [reply, fix], title: Resolution path }
+              summary: { type: string, format: markdown, title: Summary }
+              draft_reply: { type: string, format: markdown, title: Draft reply }
+            required: [category, resolution_path, summary, draft_reply]
+        - identifier: clarify
+          type: human_input
+          kind: question
+          title: The support agent needs more information
+          on: output
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+      max_tries: 3
+      timeout: 20m
+
+    - identifier: resolve
+      title: Resolve
+      description: Fixes the product with a small pull request when the ticket is a bug.
+      executor: claude_managed_agent
+      agent: coder
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-support-bot@serviceaccounts.getport.io
+      instructions: |
+        Resolve this customer ticket from its summary in the mounted repository (https://github.com/port-demo/acme-desk).
+        If pr_url already exists (a retry after the support lead closed the pull request), update that pull request's branch instead.
+        Make the smallest fix for the bug in summary on a new branch, add a test, run the test suite, push, and open a
+        pull request titled "Fix: <customer-facing symptom>" that links the ticket. Report success with pr_url and
+        fix_notes (markdown: what changed, in words a support lead understands).
+        This line handles the fix path; a ticket that needs no code change is answered from draft_reply.
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/port-demo/acme-desk
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              pr_url: { type: string, format: url, title: Pull request }
+              fix_notes: { type: string, format: markdown, title: Fix notes }
+            required: [pr_url, fix_notes]
+      max_tries: 3
+      timeout: 1h
+
+    - identifier: close
+      title: Close
+      description: The agent writes the final reply to the customer; the ticket closes when the support lead merges the fix in GitHub. Closing the pull request without merging sends the ticket back to Resolve.
+      executor: claude_managed_agent
+      agent: support-agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-support-bot@serviceaccounts.getport.io
+      instructions: |
+        Call get_work_item, then write the final reply to the customer from draft_reply and fix_notes for the fix at
+        {{ .workItem.artifacts.pr_url }} (say the fix ships once the support lead merges it), and report success with
+        customer_reply (markdown) and resolution (one line for the ticket history). The ticket closes when the pull
+        request is merged.
+      checkpoints:
+        - identifier: pr_merged
+          type: entity_condition
+          title: Support lead merges the fix
+          on: output
+          entity:
+            blueprint: _pull_request
+            match: { url: '{{ .workItem.artifacts.pr_url }}' }
+          pass_when:
+            combinator: and
+            rules:
+              - { property: provider_status, operator: '=', value: merged }
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - { property: provider_status, operator: '=', value: closed }
+              reason: 'The pull request was closed without merging.'
+          progress: 'Waiting for the support lead to merge the pull request in GitHub (now {{ .entity.properties.provider_status // "not synced yet" }}).'
+          reject_to: resolve
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              customer_reply: { type: string, format: markdown, title: Reply sent to the customer }
+              resolution: { type: string, title: Resolution }
+            required: [customer_reply, resolution]
+      max_tries: 2
+      timeout: 15m
