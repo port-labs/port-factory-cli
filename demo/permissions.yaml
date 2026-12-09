@@ -1,0 +1,10 @@
+# Demo-org permissions so the onboarding lines' service accounts can report on their work items.
+# Shared file (no `line`). Roles listed keep the template defaults; users add our service accounts.
+permissions:
+  _factory_work_item:
+    update:
+      roles: [Admin, _factory_work_item-moderator]
+      users: [acme-bug-bot@serviceaccounts.getport.io]
+    register:
+      roles: [Admin, _factory_work_item-moderator]
+      users: [acme-bug-bot@serviceaccounts.getport.io]

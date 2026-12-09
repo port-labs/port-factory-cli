@@ -1,0 +1,189 @@
+# GENERATED from port-labs/port-factory-cli examples/bug-line.yaml @ d4402e2. Overlay: github token_secret -> ACME_DESK_GIT_TOKEN; review completes on PR merge; agent names without demo- prefix; github token_secret enabled; <org>/<repo> -> port-demo/acme-desk; service accounts -> acme-* (template names are taken in another Port org).
+# Regenerate with ./render.sh; never edit by hand.
+# A line that takes a bug from triage to a reviewed fix.
+# Run: npx factory-cli install examples/bug-line.yaml --dry-run
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory: {} # cloud, unrestricted networking
+
+agents:
+  bug-triager:
+    description: Triages bug reports for the bug line.
+    system_prompt: |
+      You triage bug reports in a Port software factory line. Read the work item, decide who owns it,
+      and report your result with the Port MCP tool report_work_item.
+    # skills: [triage-bugs] # identifiers of _ai_skill entities; checked before anything is created
+    # Without config.tools the agent can call every Port MCP tool. To allow only some:
+    # config:
+    #   tools:
+    #     - type: agent_toolset_20260401
+    #     - type: mcp_toolset
+    #       mcp_server_name: mcp.port.io
+    #       default_config: { enabled: false }
+    #       configs:
+    #         - { name: get_work_item, enabled: true, permission_policy: { type: always_allow } }
+    #         - { name: report_work_item, enabled: true, permission_policy: { type: always_allow } }
+  # bug-fixer isn't declared: the CLI reuses an Anthropic agent with that name, or creates one with the defaults.
+
+# Optional: agents open pull requests through Port MCP with the org's rotating GitHub app token.
+# The CLI creates the `github` MCP server and connects the stages' service accounts to it.
+github:
+  token_secret: ACME_DESK_GIT_TOKEN
+  mcp: {}
+
+workflows:
+  # A demo reproduce stage: it reports success with a placeholder commit instead of writing a test.
+  # The factory starts it with work_item, stage_run and prompt, and it must report its own result.
+  # ${PORT_API_URL} is replaced with the org's API URL.
+  bug_reproduce:
+    title: Reproduce a bug
+    nodes:
+      - identifier: trigger
+        config:
+          type: SELF_SERVE_TRIGGER
+          userInputs:
+            properties:
+              work_item: { type: string, title: Work item }
+              stage_run: { type: string, title: Stage run }
+              prompt: { type: string, title: Prompt }
+            required: [work_item, stage_run]
+            order: [work_item, stage_run, prompt]
+      - identifier: report
+        title: Report to the factory
+        config:
+          type: WEBHOOK
+          url: '${PORT_API_URL}/v1/factory/work-items/{{ .outputs.trigger.work_item }}/report'
+          method: POST
+          synchronized: true
+          body:
+            stage_run: '{{ .outputs.trigger.stage_run }}'
+            outcome: success
+            artifacts:
+              failing_test_commit: dec0de1
+    connections:
+      - { sourceIdentifier: trigger, targetIdentifier: report }
+
+# Files Jira issues on the line: the CLI adds an issue resource to the org's Jira integration that maps them to work
+# items. query is jq and runs on every issue Jira returns; jql only narrows what Jira returns. Every line adds its own
+# resource, so keep the queries of different lines from matching the same issue.
+intake:
+  - type: jira
+    query: any(.fields.labels[]?; . == "factory-test")
+    jql: labels = factory-test
+    # installation_id: jira  # when the org has several Jira integrations
+    # source_url: '"https://my-site.atlassian.net/browse/" + .key'  # when .self starts with api.atlassian.com
+
+line:
+  identifier: bug
+  title: Bugs
+  description: >-
+    Takes a bug report from triage to a reviewed fix: an agent triages and asks the reporter what is missing,
+    a workflow reproduces the bug with a failing test, an agent fixes it, and a person reviews the fix.
+  team: [platform_team]
+  stages:
+    - identifier: triage
+      title: Triage
+      description: Sets the owners of the bug and asks the reporter for what is missing.
+      executor: claude_managed_agent
+      agent: bug-triager
+      # The service account the agent's Port API and Port MCP calls act as. install creates it as a Member when the
+      # org doesn't have it (see service_accounts in the README), and only admins can set or change it. It can report
+      # once it has the right to update the line's work items (see examples/permissions.yaml).
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-bug-bot@serviceaccounts.getport.io
+      instructions: >-
+        Triage this bug report. Set the owning teams and the assignee in changes. If it lacks the steps to
+        reproduce, the expected result or the version, report needs_info with your questions (give choices and
+        a recommendation when you can). When the reporter has answered, merge the report and the answers into
+        requirements.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              requirements: { type: string, format: markdown, title: Requirements }
+            required: [requirements]
+        - identifier: clarify
+          type: human_input
+          kind: question
+          title: The triage agent needs more information
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+      max_tries: 3
+      timeout: 10m
+
+    - identifier: reproduce
+      title: Reproduce
+      description: Commits a failing test that reproduces the bug.
+      executor: custom_workflow
+      executor_settings: { workflow: bug_reproduce } # created from workflows.bug_reproduce above
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              failing_test_commit: { type: string, title: Commit of the failing test }
+            required: [failing_test_commit]
+        - identifier: commit_looks_right
+          type: condition
+          expression: '(.workItem.artifacts.failing_test_commit // "") | test("^[0-9a-f]{7,40}$")'
+      max_tries: 2
+      timeout: 30m
+
+    - identifier: fix
+      title: Fix
+      description: Opens a pull request that makes the failing test pass.
+      executor: claude_managed_agent
+      agent: bug-fixer
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: acme-bug-bot@serviceaccounts.getport.io
+      instructions: Make the failing test from the reproduce stage pass and open a pull request.
+      session:
+        resources:
+          - { type: github_repository, url: 'https://github.com/port-demo/acme-desk' }
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              pr_url: { type: string, format: url, title: Pull request }
+            required: [pr_url]
+      max_tries: 3
+      timeout: 1h
+
+    - identifier: review
+      title: Review
+      description: A person reviews the fix in GitHub. Merging the pull request completes the review; closing it without merging sends the bug back to the fix.
+      executor: none
+      executor_settings: {}
+      checkpoints:
+        - identifier: pr_merged
+          type: entity_condition
+          title: Review the fix
+          entity:
+            blueprint: _pull_request
+            match: { url: '{{ .workItem.artifacts.pr_url }}' }
+          pass_when:
+            combinator: and
+            rules:
+              - { property: provider_status, operator: '=', value: merged }
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - { property: provider_status, operator: '=', value: closed }
+              reason: 'The pull request was closed without merging.'
+          progress: 'Waiting for the pull request to be merged in GitHub (now {{ .entity.properties.provider_status // "not synced yet" }}).'
+          reject_to: fix
