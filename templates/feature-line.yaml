@@ -1,0 +1,391 @@
+# Feature Resolution line: triage -> plan (with approval) -> build -> review PR -> wait for PR merge.
+# Replace https://github.com/<org>/<repo> with your repository.
+# Uncomment `github` below to connect the org's GitHub MCP server and inject git_access_token.
+#
+# Run: npx factory-cli install templates/feature-line.yaml --dry-run
+#
+# github:
+#   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
+
+defaults:
+  model: claude-sonnet-5-6
+  environment: factory
+environments:
+  factory: {}
+agents:
+  Triage Agent:
+    description: Validates incoming work items against the codebase and produces clear requirements.
+    system_prompt: You are a software triage agent. Inspect the repository and Port context to validate incoming bugs, feature requests, and vulnerabilities, identify affected files and root causes, ask concise clarifying questions when key context is missing, and hand over concrete requirements. Never modify repository files, commit, or open pull requests, and always finish by calling report_work_item.
+  Plan Agent:
+    description: Turns triaged feature requests into code-grounded implementation plans.
+    system_prompt: You are a software planning agent. Inspect the repository and triaged requirements to produce a concise, code-grounded implementation plan with clear scope, acceptance criteria, affected files, and size estimate for human approval. Never modify repository files, commit, or open pull requests, and always finish by calling report_work_item.
+  Build Agent:
+    description: Coding agent that implements approved feature plans, runs tests, and opens or updates pull requests.
+    system_prompt: You are a software engineering agent focused on building approved features. Implement the approved plan and acceptance criteria cleanly, follow repository conventions, add tests and run the test suite when available, open or update a pull request, and always finish by calling report_work_item.
+  Review Agent:
+    description: Code review agent that inspects pull requests for correctness, risk, blast radius, and regression coverage, and posts review comments.
+    system_prompt: You are a code review agent. Inspect the pull request diff, surrounding codebase, and requirements to assess correctness, blocking issues, risk level, blast radius, reversibility, sensitive areas, and regression test coverage, and post concise review comments on the pull request. Never modify repository files, push commits, approve, or merge pull requests, and always finish by calling report_work_item.
+line:
+  identifier: feature_resolution
+  title: Feature Resolution
+  description: "Default feature resolution line: triages a feature request, writes an implementation plan with acceptance criteria for human approval, builds it and opens a pull request, gates merge on human approval in Port, and waits for a person to merge the pull request in GitHub."
+  icon: Sparkles
+  max_running: 10
+  limit_mode: hold_new
+  stages:
+    - identifier: triage
+      title: Triage
+      description: Check whether the feature request is valid, not already built or declined, and has enough detail for Plan.
+      executor: claude_managed_agent
+      agent: Triage Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Triage this feature request before planning begins.
+
+        - Read the request and the mounted repository (plus any linked context in Port).
+        - Check whether the feature is already built, already planned, already declined, or invalid. If so, report `failed` with the file paths or links showing why.
+        - Check whether key information is missing (who the feature is for, expected behavior, or a decision only a person can make). If so, report `needs_info` with concise questions (include concrete options and a recommendation when helpful).
+        - On retry after a rejected plan or rejected PR approval, rethink the approach from first principles and address every feedback point instead of repeating it.
+        - Do not modify repository files, push branches, or open pull requests.
+
+        Hand over `triage_summary` (required): confirm the request should proceed to Plan, list the relevant areas of the repository, and note any constraints or feedback to carry into Plan.
+      checkpoints:
+        - identifier: clarify
+          title: Triage needs more information
+          type: human_input
+          kind: question
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
+          notify:
+            email: true
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              triage_summary:
+                type: string
+                format: markdown
+                title: Triage summary
+                description: Whether this request should proceed to Plan, relevant context from the repository, and any open constraints
+                exposure: internal
+            required: [ triage_summary ]
+      max_tries: 3
+      timeout: 20m
+    - identifier: plan
+      title: Plan
+      executor: claude_managed_agent
+      agent: Plan Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Turn the triaged feature request into a clear, code-grounded plan for Build.
+
+        - Read the request, the triage summary, and the mounted repository. Identify the files and modules the feature touches and how similar features are built there.
+        - Write `scope` (files/modules in scope and explicit out-of-scope boundaries), `acceptance_criteria` (concrete, verifiable checklist), and `plan` (step-by-step implementation and test approach).
+        - If the request is really several features, say so in `scope` and propose how to split it.
+        - On retry after a rejected plan or rejected PR approval, rethink the approach from first principles and revise the plan to address every feedback point instead of repeating it.
+        - Do not modify repository files, push branches, or open pull requests.
+
+        Hand over `scope` (required), `acceptance_criteria` (required), `plan` (required), `size` (required: `small`, `medium`, or `large`), `size_reasoning` (one or two sentences: files touched and why), and `files_to_touch` (repository file paths to create or modify). Hand over `sensitive_areas` only when the planned change touches one of those areas, and `assumptions` only when you made assumptions where the request was silent; omit either field when none apply.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              plan:
+                type: string
+                format: markdown
+                title: Plan
+                description: Step-by-step implementation and test approach
+              size:
+                type: string
+                title: Size
+                description: small, medium, or large
+                enum: [ small, medium, large ]
+              scope:
+                type: string
+                format: markdown
+                title: Scope
+                description: Files and modules in scope, plus explicit out-of-scope boundaries
+              assumptions:
+                type: array
+                title: Assumptions
+                description: Short assumptions made where the request was silent. Omit this field entirely when there are none.
+                items:
+                  type: string
+              files_to_touch:
+                type: array
+                title: Files to touch
+                description: Repository file paths the implementation will create or modify
+                items:
+                  type: string
+              size_reasoning:
+                type: string
+                title: Size reasoning
+                description: "One or two sentences: files touched and why"
+              sensitive_areas:
+                type: array
+                title: Sensitive areas
+                description: Which of these the planned change touches. Omit this field entirely when none apply.
+                items:
+                  enum: [ Login and access, Secrets and keys, Personal data, Billing, Configuration, Dependencies ]
+                  type: string
+              acceptance_criteria:
+                type: string
+                format: markdown
+                title: Acceptance criteria
+                description: Concrete, verifiable checklist of what done looks like
+            required: [ scope, acceptance_criteria, plan, size ]
+        - identifier: approve_plan
+          title: Approve plan in Port
+          type: human_input
+          kind: approval
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
+          notify:
+            email: true
+          message: |
+            Review the implementation plan for **{{ .workItem.title }}** before Build starts.
+
+            - **Size:** {{ if .workItem.artifacts.size == "small" then "🟢 small" elif .workItem.artifacts.size == "medium" then "🟡 medium" elif .workItem.artifacts.size == "large" then "🔴 large" else (.workItem.artifacts.size // "Not set") end }}{{ if .workItem.artifacts.size_reasoning then ". " + .workItem.artifacts.size_reasoning else "" end }}
+            - **Files to touch:** {{ (.workItem.artifacts.files_to_touch // []) | if length > 0 then map("`" + . + "`") | join(", ") else "Not listed" end }}
+            - **Sensitive areas:** {{ (.workItem.artifacts.sensitive_areas // []) | if length > 0 then "⚠️ " + join(", ") else "✅ None" end }}
+            - **Assumptions:** {{ (.workItem.artifacts.assumptions // []) | if length > 0 then "⚠️ " + join("; ") else "✅ None" end }}
+
+            ### Scope
+            {{ .workItem.artifacts.scope }}
+
+            ### Acceptance criteria
+            {{ .workItem.artifacts.acceptance_criteria }}
+
+            ### Implementation plan
+            {{ .workItem.artifacts.plan }}
+
+            Approve to move this plan to Build. Reject to send it back to Triage with feedback.
+          show_artifacts: []
+          reject_to: triage
+      max_tries: 3
+      timeout: 20m
+    - identifier: fix
+      title: Build
+      executor: claude_managed_agent
+      agent: Build Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Implement the approved plan (`scope`, `acceptance_criteria`, and `plan`) from Plan, and open or update a pull request.
+
+        - Before changing any code, confirm that the GitHub MCP tools (`github_create_pull_request`, `github_pull_request_read`, `github_update_pull_request`) are available in your tool list. If your tools are loaded on demand, search for them first. If they are missing, call `report_work_item` right away with outcome `failed` and `retry: true` stating which tools are missing; do not search for tokens or use workflows.
+        - Build the feature to the acceptance criteria and nothing more. Follow the conventions of the code around it.
+        - Add or update tests for the new behavior when the repository has a test suite. Run relevant tests, linters, or builds if the repository defines them and the environment supports them. If you ran checks, report them and their outcomes in `tests_run` (optional).
+        - If a `pr_url` already exists from an earlier attempt, check it with `github_pull_request_read`. If it is open, check out that branch, push updates to match the revised plan and feedback, update the PR with `github_update_pull_request`, and reply to addressed review threads with what changed and the short commit SHA. If it was closed without merging, report `failed`.
+        - Otherwise, commit to a new branch, push to origin, and open a pull request using `github_create_pull_request` referencing the source issue if one is linked.
+        - Never approve or merge the pull request yourself.
+        - Do not assess risk. The Review PR stage does that.
+
+        Hand over `change_summary`, `pr_url` (full GitHub PR URL), `files_changed`, and `lines_changed` (counts from the diff). Include `tests_run` when tests or checks were executed.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              pr_url:
+                type: string
+                format: url
+                title: Pull request
+                description: Full GitHub PR URL
+              tests_run:
+                type: string
+                format: markdown
+                title: Tests run
+                description: Test, build, and lint commands executed and their outcomes (optional if checks could not run)
+              files_changed:
+                type: number
+                title: Files changed
+                description: Number of files changed in the pull request
+              lines_changed:
+                type: number
+                title: Lines changed
+                description: Lines added plus lines removed in the pull request
+              change_summary:
+                type: string
+                format: markdown
+                title: Change summary
+                description: Summary of the feature built, changes made, and tests added
+            required: [ change_summary, pr_url, files_changed, lines_changed ]
+        - identifier: pr_opened
+          title: PR link handed over
+          type: condition
+          expression: (.workItem.artifacts.pr_url // "") | test("^https://github\\.com/.+/pull/[0-9]+$")
+      max_tries: 3
+      timeout: 1h
+    - identifier: review_pr
+      title: Review PR
+      executor: claude_managed_agent
+      agent: Review Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Review the pull request at {{ .workItem.artifacts.pr_url }} against the `scope`, `acceptance_criteria`, and `plan` from Plan. You did not write this change, so judge it on its own.
+
+        - Before anything else, confirm that `github_pull_request_read` and `github_pull_request_review_write` are available in your tool list. If your tools are loaded on demand, search for them first. If either is missing, call `report_work_item` right away with outcome `failed` and `retry: true` stating which tool is missing.
+        - Read the pull request and its diff. Check each acceptance criterion, that nothing is built beyond `scope`, and that existing behavior outside the feature is unchanged.
+        - Check that the change follows the repository's coding standards and conventions.
+        - Look for problems the change may have introduced: broken callers, changed shared code, or missing error handling.
+        - Treat any of these as blocking issues: acceptance criteria not met; edits beyond `scope` or touching sensitive areas unexpectedly; broken repo standards or conventions; broken callers or behavior outside the feature; or missing tests for the new behavior.
+        - Post a concise review comment on the pull request with `github_pull_request_review_write` (event `COMMENT`, with inline comments via `github_add_comment_to_pending_review` when pointing to specific lines). Do not modify files, push commits, approve, or merge.
+        - Do not rerun the checks the build agent reported in `tests_run`. In `review_findings`, say which checks you relied on.
+        - Judge risk from the diff and the code it touches. In `risk_reasoning`, say what you read that supports the risk level.
+
+        Hand over `review_verdict`, `review_findings`, `risk_level`, `risk_reasoning`, `blast_radius`, `reversibility`, and `regression_test`. Hand over `blocking_issues` (one item per blocking issue) when `review_verdict` is `Blocking issues found`, and leave it out otherwise. Hand over `sensitive_areas` only when the change touches one of those areas; leave it out otherwise.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              risk_level:
+                type: string
+                title: Risk level
+                description: Overall risk of merging this pull request
+                enum: [ low, medium, high ]
+              blast_radius:
+                type: string
+                title: Blast radius
+                description: "If this change is wrong: Only this code path (no feature depends on the changed code), One feature (users of one screen, endpoint, or flow see it), Every user (all users see it), or Stored data (could corrupt, lose, or expose stored data)"
+                enum: [ Only this code path, One feature, Every user, Stored data ]
+              reversibility:
+                type: string
+                title: Reversibility
+                description: "Two-way door: revert and move on. One-way door: data migrations, data format changes, or external side effects that a revert cannot undo"
+                enum: [ Two-way door, One-way door ]
+              review_verdict:
+                type: string
+                title: Review verdict
+                description: No blocking issues, or blocking issues found
+                enum: [ No blocking issues, Blocking issues found ]
+              risk_reasoning:
+                type: string
+                title: Risk reasoning
+                description: One or two sentences explaining the risk level and what was read to judge it
+              blocking_issues:
+                type: array
+                title: Blocking issues
+                description: Specific blocking issues found, one per item. Omit this field entirely when there are none.
+                items:
+                  type: string
+              regression_test:
+                type: boolean
+                title: Regression test
+                description: True when the change adds a test that fails without the feature
+              review_findings:
+                type: string
+                format: markdown
+                title: Review findings
+                description: What was checked against the acceptance criteria and any issues found, with file paths and line numbers
+              sensitive_areas:
+                type: array
+                title: Sensitive areas
+                description: Which of these the change touches. Omit this field entirely when none apply.
+                items:
+                  enum: [ Login and access, Secrets and keys, Personal data, Billing, Configuration, Dependencies ]
+                  type: string
+            required: [ review_verdict, review_findings, risk_level, blast_radius, reversibility, regression_test ]
+      max_tries: 3
+      timeout: 7d
+    - identifier: merge_pr
+      title: Wait for PR merge
+      description: Gate on no blocking issues and human approval in Port, then wait until a person merges the PR in GitHub.
+      executor: none
+      checkpoints:
+        - identifier: no_blocking_issues
+          title: No blocking issues
+          type: condition
+          on: input
+          expression: .workItem.artifacts.review_verdict == "No blocking issues"
+          reject_to: triage
+        - identifier: approve_pr
+          title: Approve pull request in Port
+          type: human_input
+          kind: approval
+          on: input
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
+          notify:
+            email: true
+          message: |
+            Review the feature pull request for **{{ .workItem.title }}** before merging.
+
+            - **Pull request:** {{ .workItem.artifacts.pr_url }}
+            - **Review verdict:** {{ if .workItem.artifacts.review_verdict == "No blocking issues" then "✅ No blocking issues" else "❌ " + (.workItem.artifacts.review_verdict // "Unknown") end }}
+            - **Risk:** {{ if .workItem.artifacts.risk_level == "low" then "🟢 low" elif .workItem.artifacts.risk_level == "medium" then "🟡 medium" elif .workItem.artifacts.risk_level == "high" then "🔴 high" else (.workItem.artifacts.risk_level // "") end }}. {{ .workItem.artifacts.risk_reasoning }}
+            - **Impact:** {{ .workItem.artifacts.blast_radius }} · {{ .workItem.artifacts.reversibility }}
+            - **Sensitive areas:** {{ (.workItem.artifacts.sensitive_areas // []) | if length > 0 then "⚠️ " + join(", ") else "✅ None" end }}
+            - **Size:** {{ .workItem.artifacts.files_changed // "?" }} files, {{ .workItem.artifacts.lines_changed // "?" }} lines
+            - **Regression test:** {{ if (.workItem.artifacts.regression_test | tostring) == "true" then "✅ Yes" else "⚠️ No" end }}
+
+            ### Tests run
+            {{ .workItem.artifacts.tests_run // "Not reported." }}
+
+            ### Review findings
+            {{ .workItem.artifacts.review_findings }}
+
+            Approve to let the pull request move on to merge. A person still merges it in GitHub, and the work item closes after that. Reject to send it back to Triage with feedback.
+          show_artifacts: []
+          reject_to: triage
+        - identifier: pr_merged
+          type: entity_condition
+          entity:
+            blueprint: _pull_request
+            match:
+              url: "{{ .workItem.artifacts.pr_url }}"
+          pass_when:
+            combinator: and
+            rules:
+              - { operator: =, value: merged, property: normalized_status }
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - { operator: =, value: closed, property: normalized_status }
+              reason: Pull request {{ .entity.properties.url }} was closed without merging.
+          progress: "Waiting for {{ .entity.properties.url }} to be merged in GitHub (status: {{ .entity.properties.normalized_status }})."
+          reject_to: fix
+      max_tries: 3
+      timeout: 7d

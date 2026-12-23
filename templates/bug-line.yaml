@@ -1,0 +1,293 @@
+# Bug Resolution line: triage -> fix -> review PR -> wait for PR merge.
+# Replace https://github.com/<org>/<repo> with your repository.
+# Uncomment `github` below to connect the org's GitHub MCP server and inject git_access_token.
+#
+# Run: npx factory-cli install templates/bug-line.yaml --dry-run
+#
+# github:
+#   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
+
+defaults:
+  model: claude-sonnet-5-6
+  environment: factory
+environments:
+  factory: {}
+agents:
+  Triage Agent:
+    description: Validates incoming work items against the codebase and produces clear requirements.
+    system_prompt: You are a software triage agent. Inspect the repository and Port context to validate incoming bugs, feature requests, and vulnerabilities, identify affected files and root causes, ask concise clarifying questions when key context is missing, and hand over concrete requirements. Never modify repository files, commit, or open pull requests, and always finish by calling report_work_item.
+  Fix Agent:
+    description: Coding agent that implements bug fixes, runs tests, and opens or updates pull requests.
+    system_prompt: You are a software engineering agent focused on fixing bugs. Follow the triaged requirements, make minimal targeted changes consistent with repository conventions, add or update regression tests and run the test suite when available, open or update a pull request, and always finish by calling report_work_item.
+  Review Agent:
+    description: Code review agent that inspects pull requests for correctness, risk, blast radius, and regression coverage, and posts review comments.
+    system_prompt: You are a code review agent. Inspect the pull request diff, surrounding codebase, and requirements to assess correctness, blocking issues, risk level, blast radius, reversibility, sensitive areas, and regression test coverage, and post concise review comments on the pull request. Never modify repository files, push commits, approve, or merge pull requests, and always finish by calling report_work_item.
+line:
+  identifier: bug_resolution
+  title: Bug Resolution
+  description: "Default bug resolution line: triages the bug into clear fix requirements, implements the fix and opens a pull request, gates merge on human approval in Port, and waits for a person to merge the pull request in GitHub."
+  icon: Bug
+  max_running: 10
+  limit_mode: hold_new
+  stages:
+    - identifier: triage
+      title: Triage
+      description: Find the root cause in the repository and write clear fix requirements.
+      executor: claude_managed_agent
+      agent: Triage Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Investigate the bug report against the mounted repository and any linked context in Port, then hand off clear requirements for a fix.
+
+        - Ground your diagnosis in the actual codebase: identify the affected files, root cause, and expected vs actual behavior.
+        - Define concrete acceptance criteria for the fix.
+        - Do not modify repository files, push branches, or open pull requests.
+        - On retry after a rejected PR approval or blocking review feedback, rethink the diagnosis from first principles and revise the requirements to address every feedback point instead of repeating it.
+        - If key information is missing, report `needs_info` with concise questions (include concrete options and a recommendation when helpful). If the issue is invalid or already fixed, report `failed` with the file paths showing why.
+
+        Hand over `requirements` (required), `severity` (`critical`, `high`, `medium`, or `low`), and `severity_reasoning` (one or two sentences: who is affected, how badly, and whether a workaround exists). Give `severity` and `severity_reasoning` together whenever you can estimate impact.
+      checkpoints:
+        - identifier: clarify
+          title: Triage needs more information
+          type: human_input
+          kind: question
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
+          notify:
+            email: true
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              severity:
+                type: string
+                title: Severity
+                description: Estimated impact (critical, high, medium, or low)
+                enum: [ critical, high, medium, low ]
+              requirements:
+                type: string
+                format: markdown
+                title: Requirements
+                description: Code-grounded bug diagnosis, affected files, and acceptance criteria for the fix
+              severity_reasoning:
+                type: string
+                title: Severity reasoning
+                description: "One or two sentences explaining the severity: who is affected, how badly, and whether a workaround exists"
+            required: [ requirements, severity ]
+      max_tries: 3
+      timeout: 20m
+    - identifier: fix
+      title: Fix
+      description: Implement the fix, run tests, and open or update a pull request.
+      executor: claude_managed_agent
+      agent: Fix Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Implement the bug fix in the mounted repository using the requirements from Triage, and open or update a pull request.
+
+        - Before changing any code, confirm that the GitHub MCP tools (`github_create_pull_request`, `github_pull_request_read`, `github_update_pull_request`) are available in your tool list. If your tools are loaded on demand, search for them first. If they are missing, call `report_work_item` right away with outcome `failed` and `retry: true` stating which tools are missing; do not search for tokens or use workflows.
+        - Keep the change minimal, focused on the root cause, and consistent with repository conventions.
+        - Add or update a regression test for the bug when the repository has a test suite, and name the test in `change_summary`.
+        - Run relevant tests, linters, or builds if the repository defines them and the environment supports them. If you ran checks, report them and their outcomes in `tests_run` (optional).
+        - If a `pr_url` already exists from an earlier attempt, check it with `github_pull_request_read`. If it is open, check out that branch, push updates to match the revised requirements and feedback, update the PR with `github_update_pull_request`, and reply to addressed review threads with what changed and the short commit SHA. If it was closed without merging, report `failed`.
+        - Otherwise, commit your fix to a new branch, push to origin, and open a pull request using `github_create_pull_request` referencing the source issue if one is linked.
+        - Never approve or merge the pull request yourself.
+        - Do not assess risk. The Review PR stage does that.
+
+        Hand over `change_summary`, `pr_url` (full GitHub PR URL), `files_changed`, and `lines_changed` (counts from the diff). Include `tests_run` when tests or checks were executed.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              pr_url:
+                type: string
+                format: url
+                title: Pull request
+                description: Full GitHub PR URL
+              tests_run:
+                type: string
+                format: markdown
+                title: Tests run
+                description: Test, build, and lint commands executed and their outcomes (optional if checks could not run)
+              files_changed:
+                type: number
+                title: Files changed
+                description: Number of files changed in the pull request
+              lines_changed:
+                type: number
+                title: Lines changed
+                description: Lines added plus lines removed in the pull request
+              change_summary:
+                type: string
+                format: markdown
+                title: Change summary
+                description: Summary of root cause, changes made, and regression test added
+            required: [ change_summary, pr_url, files_changed, lines_changed ]
+        - identifier: pr_opened
+          title: PR link handed over
+          type: condition
+          expression: (.workItem.artifacts.pr_url // "") | test("^https://github\\.com/.+/pull/[0-9]+$")
+      max_tries: 3
+      timeout: 1h
+    - identifier: review_pr
+      title: Review PR
+      executor: claude_managed_agent
+      agent: Review Agent
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-agent@serviceaccounts.getport.io
+      session:
+        resources:
+          - type: github_repository
+            url: https://github.com/<org>/<repo>
+      instructions: |
+        Review the pull request at {{ .workItem.artifacts.pr_url }} against the requirements from Triage. You did not write this change, so judge it on its own.
+
+        - Before anything else, confirm that `github_pull_request_read` and `github_pull_request_review_write` are available in your tool list. If your tools are loaded on demand, search for them first. If either is missing, call `report_work_item` right away with outcome `failed` and `retry: true` stating which tool is missing.
+        - Read the pull request and its diff. Check that the root cause in the requirements is fixed, that nothing changes beyond the requirements, and that the regression test fails without the fix.
+        - Check that the change follows the repository's coding standards and conventions.
+        - Look for problems the fix may have introduced: broken callers, behavior changed outside the bug, or missing error handling.
+        - Treat any of these as blocking issues: root cause not fixed or requirements not met; edits beyond the requirements or touching sensitive areas unexpectedly; broken repo standards or conventions; broken callers or behavior outside the bug; or a regression test that does not fail without the fix.
+        - Post a concise review comment on the pull request with `github_pull_request_review_write` (event `COMMENT`, with inline comments via `github_add_comment_to_pending_review` when pointing to specific lines). Do not modify files, push commits, approve, or merge.
+        - Do not rerun the checks the fix agent reported in `tests_run`. In `review_findings`, say which checks you relied on.
+        - Judge risk from the diff and the code it touches. In `risk_reasoning`, say what you read that supports the risk level.
+
+        Hand over `review_verdict`, `review_findings`, `risk_level`, `risk_reasoning`, `blast_radius`, `reversibility`, and `regression_test`. Hand over `blocking_issues` (one item per blocking issue) when `review_verdict` is `Blocking issues found`, and leave it out otherwise. Hand over `sensitive_areas` only when the change touches one of those areas; leave it out otherwise.
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          schema:
+            properties:
+              risk_level:
+                type: string
+                title: Risk level
+                description: Overall risk of merging this pull request
+                enum: [ low, medium, high ]
+              blast_radius:
+                type: string
+                title: Blast radius
+                description: "If this change is wrong: Only this code path (no feature depends on the changed code), One feature (users of one screen, endpoint, or flow see it), Every user (all users see it), or Stored data (could corrupt, lose, or expose stored data)"
+                enum: [ Only this code path, One feature, Every user, Stored data ]
+              reversibility:
+                type: string
+                title: Reversibility
+                description: "Two-way door: revert and move on. One-way door: data migrations, data format changes, or external side effects that a revert cannot undo"
+                enum: [ Two-way door, One-way door ]
+              review_verdict:
+                type: string
+                title: Review verdict
+                description: No blocking issues, or blocking issues found
+                enum: [ No blocking issues, Blocking issues found ]
+              risk_reasoning:
+                type: string
+                title: Risk reasoning
+                description: One or two sentences explaining the risk level and what was read to judge it
+              blocking_issues:
+                type: array
+                title: Blocking issues
+                description: Specific blocking issues found, one per item. Omit this field entirely when there are none.
+                items:
+                  type: string
+              regression_test:
+                type: boolean
+                title: Regression test
+                description: True when the change adds a test that fails without the fix
+              review_findings:
+                type: string
+                format: markdown
+                title: Review findings
+                description: What was checked and any issues found, with file paths and line numbers
+              sensitive_areas:
+                type: array
+                title: Sensitive areas
+                description: Which of these the change touches. Omit this field entirely when none apply.
+                items:
+                  enum: [ Login and access, Secrets and keys, Personal data, Billing, Configuration, Dependencies ]
+                  type: string
+            required: [ review_verdict, review_findings, risk_level, blast_radius, reversibility, regression_test ]
+      max_tries: 3
+      timeout: 7d
+    - identifier: merge_pr
+      title: Wait for PR merge
+      description: Gate on no blocking issues and human approval in Port, then wait until a person merges the PR in GitHub.
+      executor: none
+      checkpoints:
+        - identifier: no_blocking_issues
+          title: No blocking issues
+          type: condition
+          on: input
+          expression: .workItem.artifacts.review_verdict == "No blocking issues"
+          reject_to: triage
+        - identifier: approve_pr
+          title: Approve pull request in Port
+          type: human_input
+          kind: approval
+          on: input
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
+          notify:
+            email: true
+          message: |
+            Review the bug fix pull request for **{{ .workItem.title }}** before merging.
+
+            - **Pull request:** {{ .workItem.artifacts.pr_url }}
+            - **Review verdict:** {{ if .workItem.artifacts.review_verdict == "No blocking issues" then "✅ No blocking issues" else "❌ " + (.workItem.artifacts.review_verdict // "Unknown") end }}
+            - **Risk:** {{ if .workItem.artifacts.risk_level == "low" then "🟢 low" elif .workItem.artifacts.risk_level == "medium" then "🟡 medium" elif .workItem.artifacts.risk_level == "high" then "🔴 high" else (.workItem.artifacts.risk_level // "") end }}. {{ .workItem.artifacts.risk_reasoning }}
+            - **Impact:** {{ .workItem.artifacts.blast_radius }} · {{ .workItem.artifacts.reversibility }}
+            - **Sensitive areas:** {{ (.workItem.artifacts.sensitive_areas // []) | if length > 0 then "⚠️ " + join(", ") else "✅ None" end }}
+            - **Size:** {{ .workItem.artifacts.files_changed // "?" }} files, {{ .workItem.artifacts.lines_changed // "?" }} lines
+            - **Regression test:** {{ if (.workItem.artifacts.regression_test | tostring) == "true" then "✅ Yes" else "⚠️ No" end }}
+
+            ### Tests run
+            {{ .workItem.artifacts.tests_run // "Not reported." }}
+
+            ### Review findings
+            {{ .workItem.artifacts.review_findings }}
+
+            Approve to let the pull request move on to merge. A person still merges it in GitHub, and the work item closes after that. Reject to send it back to Triage with feedback.
+          show_artifacts: []
+          reject_to: triage
+        - identifier: pr_merged
+          type: entity_condition
+          entity:
+            blueprint: _pull_request
+            match:
+              url: "{{ .workItem.artifacts.pr_url }}"
+          pass_when:
+            combinator: and
+            rules:
+              - { operator: =, value: merged, property: normalized_status }
+          reject_when:
+            - query:
+                combinator: and
+                rules:
+                  - { operator: =, value: closed, property: normalized_status }
+              reason: Pull request {{ .entity.properties.url }} was closed without merging.
+          progress: "Waiting for {{ .entity.properties.url }} to be merged in GitHub (status: {{ .entity.properties.normalized_status }})."
+          reject_to: fix
+      max_tries: 3
+      timeout: 7d
