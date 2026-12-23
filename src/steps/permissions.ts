@@ -99,7 +99,39 @@ const planBlueprint = (blueprint: string, declared: BlueprintPermissions, curren
 		}
 	}
 
+	if (changed.length > 0) {
+		// Port drops the policy of an entity action that the PATCH does not name, so send every action the blueprint
+		// has, even the ones that did not change and the ones the file does not declare.
+		for (const action of ENTITY_ACTIONS) {
+			if (!(action in entities) && current[action] !== undefined) {
+				entities[action] = asFields(current[action]);
+			}
+		}
+	}
+
 	return { blueprint, action: changed.length > 0 ? 'update' : 'unchanged', changed, body: { entities } };
+};
+
+const sameFields = (a: unknown, b: unknown): boolean => isDeepStrictEqual(normalize(asFields(a)), normalize(asFields(b)));
+
+/** What Port holds after the PATCH, against what the PATCH asked for: the names of the actions that differ. */
+const findMismatches = (plan: PermissionsPlan, live: Fields): string[] => {
+	const mismatches: string[] = [];
+	for (const [action, wanted] of Object.entries(plan.body.entities)) {
+		if (!(PER_NAME_ACTIONS as readonly string[]).includes(action)) {
+			if (!sameFields(wanted, live[action])) {
+				mismatches.push(action);
+			}
+			continue;
+		}
+		const liveByName = asFields(live[action]);
+		for (const [name, fields] of Object.entries(asFields(wanted))) {
+			if (!sameFields(fields, liveByName[name])) {
+				mismatches.push(`${action}.${name}`);
+			}
+		}
+	}
+	return mismatches;
 };
 
 /**
@@ -136,7 +168,11 @@ export const settlePermissions = async (
 	plans: PermissionsPlan[],
 ): Promise<PermissionsPlan[]> => (plans.some((plan) => plan.pending) ? planPermissions(port, spec) : plans);
 
-/** Sends the changed actions only, so a run that changes nothing writes nothing. Returns how many blueprints changed. */
+/**
+ * Sends the changed blueprints only, so a run that changes nothing writes nothing. A changed blueprint is sent with all
+ * its entity actions (see `planBlueprint`), then read back: the install fails when Port holds something other than what
+ * was sent. Returns how many blueprints changed.
+ */
 export const applyPermissions = async (port: PortClient, plans: PermissionsPlan[]): Promise<number> => {
 	let updated = 0;
 	for (const plan of plans) {
@@ -146,6 +182,13 @@ export const applyPermissions = async (port: PortClient, plans: PermissionsPlan[
 		await port.request('PATCH', `/v1/blueprints/${encodeURIComponent(plan.blueprint)}/permissions`, {
 			body: plan.body,
 		});
+		const mismatches = findMismatches(plan, await readCurrent(port, plan.blueprint));
+		if (mismatches.length > 0) {
+			throw new Error(
+				`permissions of ${plan.blueprint}: Port does not hold what was sent for ${mismatches.join(', ')}. ` +
+					'Read the permissions of the blueprint and fix them by hand.',
+			);
+		}
 		updated += 1;
 		console.log(`  updated permissions of ${plan.blueprint}: ${plan.changed.join(', ')}`);
 	}
