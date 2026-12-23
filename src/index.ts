@@ -7,7 +7,7 @@ import { loadPortConfig } from './config.ts';
 import { loadConfig } from './executors/loadConfig.ts';
 import { requireClaudeConfig } from './executors/claude/config.ts';
 import { applyBlueprints, type BlueprintPlan, blueprintErrors, planBlueprints } from './steps/blueprints.ts';
-import { applyGithubMcp, type GithubMcpPlan, planGithubMcp } from './steps/githubMcp.ts';
+import { applyGithubMcp, type GithubMcpPlan, githubMcpErrors, planGithubMcp } from './steps/githubMcp.ts';
 import {
 	anthropicPlanOrEmpty,
 	applyClaudeTooling,
@@ -95,7 +95,11 @@ const printPlan = (
 		);
 	}
 	if (githubMcp) {
-		console.log(`  MCP server ${githubMcp.identifier}: ${githubMcp.action}, token from ${spec.github?.token_secret}`);
+		console.log(
+			githubMcp.entity
+				? `  MCP server ${githubMcp.identifier}: ${githubMcp.action}, token from ${spec.github?.token_secret}`
+				: `  MCP server ${githubMcp.identifier}: ${githubMcp.action === 'use' ? 'use the shared one' : 'MISSING (a shared file installs it)'}`,
+		);
 		const created = new Set(accounts.filter((account) => account.action === 'create').map((account) => account.identifier));
 		for (const account of githubMcp.accounts) {
 			console.log(
@@ -103,7 +107,7 @@ const printPlan = (
 			);
 		}
 	}
-	if (spec.github) {
+	if (spec.github && spec.line) {
 		console.log(`  git token for mounted repos: ${spec.github.token_secret}, read on every try`);
 	}
 	if (installationId !== undefined) {
@@ -135,6 +139,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 	if (sharedOnly) {
 		const creating = new Set(blueprints.filter((plan) => plan.action === 'create').map((plan) => plan.identifier));
 		const permissions = checks.missingBlueprints.length === 0 ? await planPermissions(port, spec, creating) : [];
+		const sharedGithubMcp = await planGithubMcp(port, spec);
 		printPlan(
 			spec,
 			{ environments: [], agents: [], warnings: [] },
@@ -143,7 +148,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 			permissions,
 			[],
 			[],
-			undefined,
+			sharedGithubMcp,
 			checks,
 			undefined,
 			undefined,
@@ -167,8 +172,12 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 		await applyBlueprints(port, blueprints);
 		await applyWorkflows(port, workflows);
 		const updatedPermissions = await applyPermissions(port, await settlePermissions(port, spec, permissions));
+		if (sharedGithubMcp) {
+			// No service accounts here: each line connects its own to the shared server when it installs.
+			await applyGithubMcp(port, config.portApiUrl, sharedGithubMcp, new Map());
+		}
 		console.log(
-			`\nDone: ${blueprints.length} shared blueprint(s), ${workflows.length} shared workflow(s), permissions of ${updatedPermissions} blueprint(s) updated.`,
+			`\nDone: ${blueprints.length} shared blueprint(s), ${workflows.length} shared workflow(s), permissions of ${updatedPermissions} blueprint(s) updated${sharedGithubMcp ? `, MCP server ${sharedGithubMcp.identifier} ${sharedGithubMcp.action === 'create' ? 'created' : 'updated'}` : ''}.`,
 		);
 		return;
 	}
@@ -194,6 +203,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 		...intake.warnings,
 		...(await missingWorkflows(port, spec)),
 		...executorChecks.warnings,
+		...(dryRun ? githubMcpErrors(githubMcp) : []),
 	];
 	printPlan(
 		spec,
@@ -221,6 +231,8 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 		...skills.errors,
 		...accounts.errors,
 		...executorChecks.errors,
+		// A dry run only warns: the shared file that installs the server may be in the same change.
+		...(dryRun ? [] : githubMcpErrors(githubMcp)),
 	];
 	if (errors.length > 0) {
 		throw new Error(errors.join('\n'));

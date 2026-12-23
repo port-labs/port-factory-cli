@@ -4,7 +4,7 @@ import test from 'node:test';
 import { PermissionsSchema } from '../permissions.ts';
 import type { PortClient } from '../port/client.ts';
 import type { FactorySpec } from '../spec.ts';
-import { planPermissions, settlePermissions } from './permissions.ts';
+import { applyPermissions, planPermissions, settlePermissions } from './permissions.ts';
 
 type Call = { method: string; path: string };
 
@@ -93,4 +93,84 @@ test('a blueprint that is neither in the org nor created by the file stops the i
 	const { port } = fakePort({});
 	const spec = specWith({ nope: { update: { teams: ['line-sa'] } } });
 	await assert.rejects(planPermissions(port, spec), /blueprint "nope" is not in the org, and this file doesn't create it/);
+});
+
+const WORK_ITEM_UPDATE_POLICY = {
+	combinator: 'or',
+	rules: [{ property: { path: ['assignee'] }, operator: 'matchAny', value: { context: 'user', property: '$identifier' } }],
+};
+
+const LIVE_WORK_ITEM = {
+	read: { roles: ['Admin', 'Member'], users: [], teams: ['line-sa'], ownedByTeam: true },
+	register: {
+		roles: ['Admin'],
+		users: [],
+		teams: ['line-sa'],
+		ownedByTeam: true,
+		policy: { combinator: 'and', rules: [{ property: 'line_identifier', operator: 'notIn', value: ['a'] }] },
+	},
+	update: { roles: ['Admin'], users: [], teams: ['line-sa'], ownedByTeam: false, policy: WORK_ITEM_UPDATE_POLICY },
+};
+
+/**
+ * A Port that keeps its permissions in `live`, like Port does: a PATCH sets the actions it names and drops the policy of
+ * the entity actions it does not name. With `forgetful`, it also drops the policy of the actions it does name.
+ */
+const statefulPort = (live: Record<string, Record<string, Record<string, unknown>>>, forgetful = false) => {
+	const patches: Record<string, unknown>[] = [];
+	const port = {
+		request: async (method: string, path: string, options: { body?: { entities: Record<string, unknown> } } = {}) => {
+			const id = decodeURIComponent(path.split('/')[3] ?? '');
+			const entities = live[id] as Record<string, Record<string, unknown>>;
+			if (method === 'PATCH') {
+				const sent = options.body?.entities ?? {};
+				patches.push(sent);
+				for (const action of Object.keys(entities)) {
+					const { policy: _dropped, ...withoutPolicy } = entities[action] ?? {};
+					entities[action] = withoutPolicy;
+				}
+				for (const [action, fields] of Object.entries(sent)) {
+					const { policy, ...rest } = fields as Record<string, unknown>;
+					entities[action] = forgetful || policy === undefined ? rest : { ...rest, policy };
+				}
+			}
+			return { status: 200, body: { entities } };
+		},
+	} as unknown as PortClient;
+	return { port, patches };
+};
+
+test('a change to one action is sent with every action of the blueprint, so Port keeps the policy of the others', async () => {
+	const live = { _factory_work_item: structuredClone(LIVE_WORK_ITEM) };
+	const { port, patches } = statefulPort(live);
+	const newPolicy = { combinator: 'and', rules: [{ property: 'line_identifier', operator: 'notIn', value: ['a', 'b'] }] };
+	const spec = specWith({ _factory_work_item: { register: { policy: newPolicy } } });
+
+	const plans = await planPermissions(port, spec);
+	assert.deepEqual(plans[0]?.changed, ['register']);
+	assert.deepEqual(Object.keys(plans[0]?.body.entities ?? {}).sort(), ['read', 'register', 'update']);
+
+	assert.equal(await applyPermissions(port, plans), 1);
+	assert.equal(patches.length, 1);
+	assert.deepEqual(live._factory_work_item.register?.policy, newPolicy);
+	assert.deepEqual(live._factory_work_item.update?.policy, WORK_ITEM_UPDATE_POLICY, 'the update policy is still there');
+	assert.equal(live._factory_work_item.read?.ownedByTeam, true);
+});
+
+test('a blueprint with nothing to change is not sent', async () => {
+	const live = { _factory_work_item: structuredClone(LIVE_WORK_ITEM) };
+	const { port, patches } = statefulPort(live);
+	const spec = specWith({ _factory_work_item: { update: { policy: WORK_ITEM_UPDATE_POLICY } } });
+	const plans = await planPermissions(port, spec);
+	assert.equal(plans[0]?.action, 'unchanged');
+	assert.equal(await applyPermissions(port, plans), 0);
+	assert.deepEqual(patches, []);
+});
+
+test('the install fails when Port does not hold what was sent', async () => {
+	const live = { _factory_work_item: structuredClone(LIVE_WORK_ITEM) };
+	const { port } = statefulPort(live, true);
+	const spec = specWith({ _factory_work_item: { register: { teams: ['other-sa'] } } });
+	const plans = await planPermissions(port, spec);
+	await assert.rejects(applyPermissions(port, plans), /Port does not hold what was sent for register, update/);
 });
