@@ -5,14 +5,12 @@ import {
 	createAnthropicClient,
 	planAnthropic,
 	planAnthropicFromPort,
-	resolvedIdsFromPlan,
 } from '../../anthropic/agents.ts';
 import { type Config } from '../../config.ts';
 import { loadConfig } from '../loadConfig.ts';
-import { type ClaudeConfigRequired } from './config.ts';
 import type { PortClient } from '../../port/client.ts';
 import type { FactorySpec, IdLookup } from '../../spec.ts';
-import { type LinePayload, lineAgentIds } from '../../steps/createLine.ts';
+import { knownIdsFromAnthropic, type LinePayload, lineAgentIds } from '../../steps/createLine.ts';
 import { waitForAgents } from '../../steps/waitForAgents.ts';
 import {
 	claudeActionsDisabledMessage,
@@ -25,20 +23,11 @@ import { needsClaudeTooling } from './stages.ts';
 const emptyAnthropicPlan = (): AnthropicPlan => ({ environments: [], agents: [], warnings: [] });
 
 /**
- * Port config plus optional Claude credentials for install. ANTHROPIC_API_KEY is only needed when
- * applying writes to Anthropic (creating/updating agents or environments, or installing the Claude integration).
+ * Loads Port config plus optional Claude credentials for install. ANTHROPIC_API_KEY is only needed
+ * when applying writes to Anthropic (creating/updating agents or environments, or installing the Claude integration).
  */
-export const loadInstallConfig = (spec: FactorySpec): { config: Config; claudeConfig?: ClaudeConfigRequired } => {
-	if (!needsClaudeTooling(spec)) {
-		return { config: loadConfig({ spec }) };
-	}
-	const config = loadConfig({ executors: ['claude', 'devin'], requireExtensions: false });
-	const claudeConfig =
-		config.anthropicApiKey !== undefined && config.anthropicApiKey.length > 0
-			? (config as ClaudeConfigRequired)
-			: undefined;
-	return { config, claudeConfig };
-};
+export const loadInstallConfig = (spec: FactorySpec): Config =>
+	needsClaudeTooling(spec) ? loadConfig({ executors: [], requireExtensions: false }) : loadConfig({ spec });
 
 export type ClaudeInstallPlan = {
 	anthropicPlan: AnthropicPlan;
@@ -51,14 +40,13 @@ export const planClaudeInstall = async (
 	port: PortClient,
 	spec: FactorySpec,
 	config: Config,
-	claudeConfig: ClaudeConfigRequired | undefined,
 	explicitInstallationId: string | undefined,
 ): Promise<ClaudeInstallPlan | undefined> => {
 	if (!needsClaudeTooling(spec)) {
 		return undefined;
 	}
-	const anthropicPlan = claudeConfig
-		? await planAnthropic(createAnthropicClient(claudeConfig.anthropicApiKey), spec, config.portMcpUrl)
+	const anthropicPlan = config.anthropicApiKey
+		? await planAnthropic(createAnthropicClient(config.anthropicApiKey), spec, config.portMcpUrl)
 		: await planAnthropicFromPort(port, spec, config.portMcpUrl);
 	const installation = await resolveClaudeInstallation(
 		port,
@@ -69,7 +57,7 @@ export const planClaudeInstall = async (
 
 export const claudeInstallErrors = (
 	plan: ClaudeInstallPlan | undefined,
-	claudeConfig: ClaudeConfigRequired | undefined,
+	anthropicApiKey: string | undefined,
 	dryRun: boolean,
 ): string[] => {
 	if (plan === undefined) {
@@ -79,7 +67,7 @@ export const claudeInstallErrors = (
 	if (plan.actionsProcessingOff) {
 		errors.push(claudeActionsDisabledMessage(plan.installationId));
 	}
-	if (!dryRun && claudeConfig === undefined) {
+	if (!dryRun && !anthropicApiKey) {
 		const writes = anthropicWriteActions(plan.anthropicPlan);
 		if (plan.needsInstall) {
 			writes.push(`Claude integration "${plan.installationId}" (install)`);
@@ -96,21 +84,16 @@ export const claudeInstallErrors = (
 
 export const applyClaudeTooling = async (
 	port: PortClient,
-	claudeConfig: ClaudeConfigRequired | undefined,
+	config: Config,
 	plan: ClaudeInstallPlan,
 ): Promise<IdLookup> => {
-	if (claudeConfig === undefined) {
-		return resolvedIdsFromPlan(plan.anthropicPlan);
+	if (!config.anthropicApiKey) {
+		return knownIdsFromAnthropic(plan.anthropicPlan);
 	}
 	console.log('\nAnthropic:');
-	const ids = await applyAnthropic(createAnthropicClient(claudeConfig.anthropicApiKey), plan.anthropicPlan);
+	const ids = await applyAnthropic(createAnthropicClient(config.anthropicApiKey), plan.anthropicPlan);
 	if (plan.needsInstall) {
-		await installClaudeIntegration(
-			port,
-			plan.installationId,
-			claudeConfig.anthropicApiKey,
-			claudeConfig.githubToken,
-		);
+		await installClaudeIntegration(port, plan.installationId, config.anthropicApiKey, config.githubToken);
 		await waitForClaudeIntegration(port, plan.installationId);
 	}
 	return ids;

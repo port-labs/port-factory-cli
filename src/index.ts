@@ -128,7 +128,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 	const { dryRun } = options;
 	const spec = await loadSpec(file);
 	const sharedOnly = isSharedOnly(spec);
-	const { config, claudeConfig } = loadInstallConfig(spec);
+	const config = loadInstallConfig(spec);
 	const port = new PortClient(config.portApiUrl, config.portClientId, config.portClientSecret);
 
 	const checks = await preflight(port, spec.line?.identifier);
@@ -191,7 +191,6 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 		port,
 		spec,
 		config,
-		claudeConfig,
 		options.installationId ?? spec.integration.installation_id,
 	);
 	const anthropicPlan = anthropicPlanOrEmpty(claudeInstall);
@@ -230,7 +229,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 		...(intake.plans.length > 0 && checks.missingBlueprints.length === 0 && !(await integrationFiling(port))
 			? [INTEGRATION_FILING_MISSING_MESSAGE]
 			: []),
-		...claudeInstallErrors(claudeInstall, claudeConfig, dryRun),
+		...claudeInstallErrors(claudeInstall, config.anthropicApiKey, dryRun),
 		...skills.errors,
 		...accounts.errors,
 		...executorChecks.errors,
@@ -256,7 +255,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 
 	let ids: IdLookup = { agents: new Map(), environments: new Map() };
 	if (claudeInstall !== undefined) {
-		ids = await applyClaudeTooling(port, claudeConfig, claudeInstall);
+		ids = await applyClaudeTooling(port, config, claudeInstall);
 	}
 
 	console.log('\nPort:');

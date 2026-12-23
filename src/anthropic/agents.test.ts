@@ -9,7 +9,8 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { claudeInstallErrors } from '../executors/claude/install.ts';
 import type { PortClient } from '../port/client.ts';
 import { loadSpec } from '../spec.ts';
-import { applyAnthropic, planAnthropic, planAnthropicFromPort, resolvedIdsFromPlan } from './agents.ts';
+import { knownIdsFromAnthropic } from '../steps/createLine.ts';
+import { applyAnthropic, planAnthropic, planAnthropicFromPort } from './agents.ts';
 
 const MCP_URL = 'https://mcp.port.io/v1';
 
@@ -169,7 +170,7 @@ test('planAnthropicFromPort resolves synced agents and environments without ANTH
 	assert.equal(plan.environments.find((e) => e.name === 'declared-env')?.id, 'env_1');
 	assert.equal(plan.environments.find((e) => e.name === 'undeclared-env')?.id, 'env_2');
 
-	const ids = resolvedIdsFromPlan(plan);
+	const ids = knownIdsFromAnthropic(plan);
 	assert.equal(ids.agents.get('Builder'), 'agent_1');
 	assert.equal(ids.environments.get('undeclared-env'), 'env_2');
 
