@@ -85,6 +85,15 @@ const GithubMcpSpecSchema = z.strictObject({
 		.optional(),
 });
 
+/**
+ * A line that uses a GitHub MCP server which a shared file (no `line`) installs: the line only connects its service
+ * accounts to it. The server must already exist, and its title, tools and headers are the shared file's.
+ */
+const GithubMcpExistingSpecSchema = z.strictObject({
+	identifier: z.string().min(1),
+	existing: z.literal(true),
+});
+
 const GithubSpecSchema = z.strictObject({
 	/**
 	 * An org secret holding a GitHub token, such as the one Port's GitHub app rotates
@@ -92,8 +101,11 @@ const GithubSpecSchema = z.strictObject({
 	 * GitHub MCP server, and by every Claude stage's mounted repos as `executor_settings.git_access_token`.
 	 */
 	token_secret: z.string().min(1),
-	/** The GitHub MCP server, reached through Port MCP by the service accounts; `false` to leave it out. */
-	mcp: orEmpty(z.union([z.literal(false), GithubMcpSpecSchema])),
+	/**
+	 * The GitHub MCP server, reached through Port MCP by the service accounts; `false` to leave it out. A file without a
+	 * `line` installs it (the org-wide server). A line can instead set `existing: true` to only connect to it.
+	 */
+	mcp: orEmpty(z.union([z.literal(false), GithubMcpExistingSpecSchema, GithubMcpSpecSchema])),
 });
 
 /** Claude-only shortcuts; every other key is passed to Port unchanged. */
@@ -203,15 +215,33 @@ export const serviceAccounts = (spec: FactorySpec): Map<string, ServiceAccountSp
 	}
 	return accounts;
 };
+/** True when the file points at a GitHub MCP server that a shared file installs, instead of defining it. */
+export const usesExistingGithubMcp = (spec: FactorySpec): boolean => {
+	const mcp = spec.github?.mcp;
+	return typeof mcp === 'object' && 'existing' in mcp;
+};
+
+/** True when the file defines the GitHub MCP server itself. */
+const definesGithubMcp = (spec: FactorySpec): boolean => {
+	const mcp = spec.github?.mcp;
+	return typeof mcp === 'object' && !('existing' in mcp);
+};
+
 const validate = (spec: FactorySpec): string[] => {
 	const errors: string[] = [];
 	if (
 		!spec.line &&
 		Object.keys(spec.workflows).length === 0 &&
 		Object.keys(spec.blueprints).length === 0 &&
-		Object.keys(spec.permissions).length === 0
+		Object.keys(spec.permissions).length === 0 &&
+		!definesGithubMcp(spec)
 	) {
-		errors.push('Set line, or define workflows, blueprints and/or permissions (shared install without a line)');
+		errors.push(
+			'Set line, or define workflows, blueprints, permissions and/or a github.mcp server (shared install without a line)',
+		);
+	}
+	if (!spec.line && usesExistingGithubMcp(spec)) {
+		errors.push('github.mcp.existing only works in a file with a line: a file without one installs the server');
 	}
 	if (spec.line && Object.keys(spec.blueprints).length > 0) {
 		errors.push(
