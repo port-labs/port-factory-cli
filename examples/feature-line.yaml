@@ -30,8 +30,7 @@ line:
   title: Feature Resolution
   description: "Feature line in the bug_resolution style: triages a feature request, writes a requirements spec with acceptance criteria for human approval, builds it and opens a pull request, gates merge on human approval in Port, and waits for a person to merge the pull request in GitHub."
   icon: Sparkles
-  team:
-    - platform_team
+  team: [ platform_team ]
   max_running: 10
   limit_mode: hold_new
   stages:
@@ -63,24 +62,17 @@ line:
           title: Triage needs more information
           type: human_input
           kind: question
-          on: output
           responders:
-            teams:
-              - platform_team
+            teams: [ platform_team ]
             usersQuery:
               combinator: or
               rules:
-                - property: $identifier
-                  operator: =
-                  value: "{{ .workItem.requestedBy }}"
-                - property: $identifier
-                  operator: =
-                  value: "{{ .workItem.assignee }}"
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
           notify:
             email: true
         - identifier: artifacts
           type: schema
-          on: output
           schema:
             properties:
               triage_summary:
@@ -89,13 +81,11 @@ line:
                 title: Triage summary
                 description: Whether this request should proceed to Plan, relevant context from the repository, and any open constraints
                 exposure: internal
-            required:
-              - triage_summary
+            required: [ triage_summary ]
       max_tries: 3
       timeout: 20m
     - identifier: plan
       title: Plan
-      description: ""
       executor: claude_managed_agent
       agent: Plan Agent
       executor_settings:
@@ -119,7 +109,6 @@ line:
       checkpoints:
         - identifier: artifacts
           type: schema
-          on: output
           schema:
             properties:
               plan:
@@ -131,10 +120,7 @@ line:
                 type: string
                 title: Size
                 description: small, medium, or large
-                enum:
-                  - small
-                  - medium
-                  - large
+                enum: [ small, medium, large ]
               scope:
                 type: string
                 format: markdown
@@ -161,32 +147,20 @@ line:
                 title: Sensitive areas
                 description: Which of these the planned change touches. Omit this field entirely when none apply.
                 items:
-                  enum:
-                    - Login and access
-                    - Secrets and keys
-                    - Personal data
-                    - Billing
-                    - Configuration
-                    - Dependencies
+                  enum: [ Login and access, Secrets and keys, Personal data, Billing, Configuration, Dependencies ]
                   type: string
               acceptance_criteria:
                 type: string
                 format: markdown
                 title: Acceptance criteria
                 description: Concrete, verifiable checklist of what done looks like
-            required:
-              - scope
-              - acceptance_criteria
-              - plan
-              - size
+            required: [ scope, acceptance_criteria, plan, size ]
         - identifier: approve_plan
           title: Approve plan in Port
           type: human_input
           kind: approval
-          on: output
           responders:
-            teams:
-              - platform_team
+            teams: [ platform_team ]
           notify:
             email: true
           message: |
@@ -213,7 +187,6 @@ line:
       timeout: 20m
     - identifier: fix
       title: Build
-      description: ""
       executor: claude_managed_agent
       agent: Build Agent
       executor_settings:
@@ -239,7 +212,6 @@ line:
       checkpoints:
         - identifier: artifacts
           type: schema
-          on: output
           schema:
             properties:
               pr_url:
@@ -265,21 +237,15 @@ line:
                 format: markdown
                 title: Change summary
                 description: Summary of the feature built, changes made, and tests added
-            required:
-              - change_summary
-              - pr_url
-              - files_changed
-              - lines_changed
+            required: [ change_summary, pr_url, files_changed, lines_changed ]
         - identifier: pr_opened
           title: PR link handed over
           type: condition
-          on: output
           expression: (.workItem.artifacts.pr_url // "") | test("^https://github\\.com/.+/pull/[0-9]+$")
       max_tries: 3
       timeout: 1h
     - identifier: review_pr
       title: Review PR
-      description: ""
       executor: claude_managed_agent
       agent: Review Agent
       executor_settings:
@@ -306,40 +272,28 @@ line:
       checkpoints:
         - identifier: artifacts
           type: schema
-          on: output
           schema:
             properties:
               risk_level:
                 type: string
                 title: Risk level
                 description: Overall risk of merging this pull request
-                enum:
-                  - low
-                  - medium
-                  - high
+                enum: [ low, medium, high ]
               blast_radius:
                 type: string
                 title: Blast radius
                 description: "If this change is wrong: Only this code path (no feature depends on the changed code), One feature (users of one screen, endpoint, or flow see it), Every user (all users see it), or Stored data (could corrupt, lose, or expose stored data)"
-                enum:
-                  - Only this code path
-                  - One feature
-                  - Every user
-                  - Stored data
+                enum: [ Only this code path, One feature, Every user, Stored data ]
               reversibility:
                 type: string
                 title: Reversibility
                 description: "Two-way door: revert and move on. One-way door: data migrations, data format changes, or external side effects that a revert cannot undo"
-                enum:
-                  - Two-way door
-                  - One-way door
+                enum: [ Two-way door, One-way door ]
               review_verdict:
                 type: string
                 title: Review verdict
                 description: No blocking issues, or blocking issues found
-                enum:
-                  - No blocking issues
-                  - Blocking issues found
+                enum: [ No blocking issues, Blocking issues found ]
               risk_reasoning:
                 type: string
                 title: Risk reasoning
@@ -364,28 +318,15 @@ line:
                 title: Sensitive areas
                 description: Which of these the change touches. Omit this field entirely when none apply.
                 items:
-                  enum:
-                    - Login and access
-                    - Secrets and keys
-                    - Personal data
-                    - Billing
-                    - Configuration
-                    - Dependencies
+                  enum: [ Login and access, Secrets and keys, Personal data, Billing, Configuration, Dependencies ]
                   type: string
-            required:
-              - review_verdict
-              - review_findings
-              - risk_level
-              - blast_radius
-              - reversibility
-              - regression_test
+            required: [ review_verdict, review_findings, risk_level, blast_radius, reversibility, regression_test ]
       max_tries: 3
       timeout: 7d
     - identifier: merge_pr
       title: Wait for PR merge
       description: Gate on no blocking issues and human approval in Port, then wait until a person merges the PR in GitHub.
       executor: none
-      executor_settings: {}
       checkpoints:
         - identifier: no_blocking_issues
           title: No blocking issues
@@ -399,8 +340,7 @@ line:
           kind: approval
           on: input
           responders:
-            teams:
-              - platform_team
+            teams: [ platform_team ]
           notify:
             email: true
           message: |
@@ -425,7 +365,6 @@ line:
           reject_to: triage
         - identifier: pr_merged
           type: entity_condition
-          on: output
           entity:
             blueprint: _pull_request
             match:
@@ -433,16 +372,12 @@ line:
           pass_when:
             combinator: and
             rules:
-              - operator: =
-                value: merged
-                property: normalized_status
+              - { operator: =, value: merged, property: normalized_status }
           reject_when:
             - query:
                 combinator: and
                 rules:
-                  - operator: =
-                    value: closed
-                    property: normalized_status
+                  - { operator: =, value: closed, property: normalized_status }
               reason: Pull request {{ .entity.properties.url }} was closed without merging.
           progress: "Waiting for {{ .entity.properties.url }} to be merged in GitHub (status: {{ .entity.properties.normalized_status }})."
           reject_to: fix
