@@ -1,0 +1,254 @@
+# Bug Resolution line (triage -> fix -> release).
+# Replace <org>/<repo> and platform_team before installing:
+#   npx factory-cli install examples/bug-line.yaml --dry-run
+
+defaults:
+  model: claude-sonnet-5-5
+  environment: factory
+
+environments:
+  factory: {}
+
+service_accounts:
+  factory-bot@serviceaccounts.getport.io:
+    title: Factory Bot
+    role: Member # grant _factory_work_item update access (examples/permissions.yaml) or set role: Admin
+
+# Optional: GitHub MCP (PRs & merge) and git_access_token for mounted repos
+# github:
+#   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
+
+agents:
+  bug-triager:
+    description: Investigates bug reports against the codebase and Port catalog to produce a triage summary.
+    system_prompt: |
+      You are a senior engineer triaging bugs in a Port Software Factory line.
+
+      Use Port MCP tools (such as get_work_item and catalog read tools) and inspect the mounted
+      repository to ground every finding in actual code and service context.
+
+      You are read-only in this stage: never modify files, push branches, or open pull requests.
+      Never invent file paths, behaviors, or reproduction steps you did not observe.
+
+      Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
+  bug-fixer:
+    description: Reproduces bugs with a regression test, implements the fix, and opens a pull request.
+    system_prompt: |
+      You are a coding agent fixing bugs in a Port Software Factory line.
+
+      Call get_work_item first, write a failing regression test before fixing the root cause,
+      keep changes minimal and aligned with repository conventions, run relevant tests, and open
+      or update the pull request using GitHub MCP tools through Port MCP.
+
+      Never approve or merge pull requests yourself, and never fabricate pull requests or test
+      results. Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
+  bug-releaser:
+    description: Verifies an approved bug-fix pull request is ready and merges it via GitHub MCP.
+    system_prompt: |
+      You are a release agent merging human-approved pull requests in a Port Software Factory line.
+
+      Call get_work_item first, inspect the pull request via GitHub MCP tools to confirm it is
+      open, conflict-free, and passing checks, then merge it. Never modify code or force-merge a
+      pull request with failing checks or conflicts.
+
+      Always finish by calling report_work_item with your outcome and structured artifacts.
+    port_mcp: true
+
+# Optional: auto-file matching Jira bugs onto this line
+# intake:
+#   - type: jira
+#     query: .fields.issuetype.name == "Bug" and any(.fields.labels[]?; . == "factory")
+#     jql: issuetype = Bug AND labels = factory
+
+line:
+  identifier: bug
+  title: Bug Resolution
+  description: >-
+    Takes a bug report from code-grounded triage through a regression-tested fix pull request,
+    human approval, and automated merge.
+  status: active
+  max_running: 10
+  team: [platform_team]
+  stages:
+    - identifier: triage
+      title: Triage
+      description: Investigates the bug in the codebase, asks for missing details when needed, and outlines the root cause and fix plan.
+      executor: claude_managed_agent
+      agent: bug-triager
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-bot@serviceaccounts.getport.io
+      instructions: |
+        Triage this bug report for repository https://github.com/<org>/<repo>.
+
+        1. Call get_work_item to read the bug report, earlier tries, and any answers to previous questions. Check linked service context in Port (owning team, criticality, recent deployments, open alerts) when available.
+        2. Inspect the mounted repository to locate affected files, symbols, and existing tests.
+        3. If critical details are missing (reproduction steps, expected vs actual behavior, or environment/version), or if the report does not match the current code:
+           - Call report_work_item with outcome needs_info and concise questions (with concrete options when helpful), citing the files you checked.
+           - If the report is clearly invalid or already fixed, explain why with file paths.
+        4. When ready to proceed, optionally set owning team or assignee in changes, and call report_work_item with outcome success and:
+           - triage_summary (markdown): observed vs expected behavior, likely root cause with file paths, reproduction strategy, and fix plan
+           - severity: one of critical, high, medium, or low
+
+        Stay read-only and never exit without calling report_work_item.
+      session:
+        resources:
+          - type: github_repository
+            url: 'https://github.com/<org>/<repo>'
+      checkpoints:
+        - identifier: clarify
+          type: human_input
+          kind: question
+          title: Triage needs more information
+          on: output
+          responders:
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: '=', value: '{{ .workItem.requestedBy }}' }
+                - { property: $identifier, operator: '=', value: '{{ .workItem.assignee }}' }
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              triage_summary:
+                type: string
+                format: markdown
+                title: Triage summary
+                description: Code-grounded root cause analysis, affected file paths, and fix plan
+              severity:
+                type: string
+                title: Severity
+                description: Estimated impact (critical, high, medium, or low)
+            required: [triage_summary, severity]
+      max_tries: 3
+      timeout: 20m
+
+    - identifier: fix
+      title: Fix
+      description: Reproduces the bug with a failing regression test, fixes the root cause, and opens or updates a pull request.
+      executor: claude_managed_agent
+      agent: bug-fixer
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-bot@serviceaccounts.getport.io
+      instructions: |
+        Fix the bug described in the work item and triage_summary in https://github.com/<org>/<repo>, or address review feedback on the existing pull request.
+
+        Call get_work_item first to read the bug report, triage_summary, existing pr_url (if any), and any rejection feedback from the previous try.
+
+        If a pr_url already exists (retry after review):
+        1. Check out the pull request's branch and read the rejection feedback and PR comments via GitHub MCP (github_pull_request_read).
+        2. Address each point on that branch, re-run verification checks, commit, and push.
+        3. Reply to each review thread you acted on via github_add_reply_to_pull_request_comment with what changed and the short commit SHA.
+        4. If the PR was closed without merging, do not open a duplicate; report failed with that reason.
+
+        If there is no pr_url yet:
+        1. Create a branch from the default branch (for example, fix/<short-slug>).
+        2. Add a focused regression test that reproduces the bug and confirm it fails before your fix.
+        3. Implement the minimal root-cause fix following the repository's conventions. Avoid unrelated refactors.
+        4. Run the repository's relevant tests, typecheck, and linter. Fix any failures your changes introduce.
+        5. Commit, push, and open a pull request via GitHub MCP (github_create_pull_request) summarizing the root cause, fix, and verification.
+
+        If you are blocked (missing permissions, unavailable tools, or an unreproducible bug), report failed with a clear reason.
+
+        Call report_work_item with outcome success and:
+        - pr_url: pull request URL (required)
+        - root_cause: markdown explanation of the root cause and fix (required)
+        - verification: markdown summary of the regression test added and commands/results run (required)
+      session:
+        resources:
+          - type: github_repository
+            url: 'https://github.com/<org>/<repo>'
+      checkpoints:
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              pr_url:
+                type: string
+                format: url
+                title: Pull request
+                description: Pull request containing the regression test and fix
+              root_cause:
+                type: string
+                format: markdown
+                title: Root cause and fix
+                description: Explanation of the root cause and why the change fixes it
+              verification:
+                type: string
+                format: markdown
+                title: Verification
+                description: Regression test added and test/lint/typecheck results
+            required: [pr_url, root_cause, verification]
+        - identifier: pr_opened
+          type: condition
+          title: Pull request opened in target repository
+          on: output
+          expression: '(.workItem.artifacts.pr_url // "") | startswith("https://github.com/<org>/<repo>/pull/")'
+      max_tries: 3
+      timeout: 1h
+
+    - identifier: release
+      title: Release
+      description: Waits for human approval of the pull request, then verifies checks and merges it via GitHub MCP.
+      executor: claude_managed_agent
+      agent: bug-releaser
+      executor_settings:
+        execution_identity:
+          type: service_account
+          identifier: factory-bot@serviceaccounts.getport.io
+      instructions: |
+        Merge the approved bug-fix pull request at {{ .workItem.artifacts.pr_url }} in https://github.com/<org>/<repo>.
+
+        1. Call get_work_item to confirm the latest pr_url and approval state.
+        2. Inspect the pull request via GitHub MCP (github_pull_request_read) to verify it is open, mergeable, and checks pass.
+        3. If the pull request is already merged, report success with its merge commit SHA or URL.
+        4. If the pull request has failing checks, merge conflicts, or was closed without merging, report failed with a clear reason instead of force-merging.
+        5. Merge the pull request via GitHub MCP (github_merge_pull_request) and call report_work_item with outcome success and:
+           - merge_result: merge commit SHA or URL confirming the merge (required)
+      checkpoints:
+        - identifier: approve_fix
+          type: human_input
+          kind: approval
+          title: Review and approve the bug fix
+          on: input
+          responders:
+            teams: [platform_team]
+          notify:
+            email: true
+          message: |
+            Review the pull request for **{{ .workItem.title }}** before merging.
+
+            - **Severity:** {{ .workItem.artifacts.severity }}
+            - **Pull request:** {{ .workItem.artifacts.pr_url }}
+
+            ### Root cause and fix
+            {{ .workItem.artifacts.root_cause }}
+
+            ### Verification
+            {{ .workItem.artifacts.verification }}
+
+            Approve to merge this pull request, or reject with feedback to send it back to Fix.
+          show_artifacts: []
+          reject_to: fix
+        - identifier: artifacts
+          type: schema
+          on: output
+          schema:
+            properties:
+              merge_result:
+                type: string
+                title: Merge result
+                description: Merge commit SHA or URL confirming the pull request was merged
+            required: [merge_result]
+      max_tries: 2
+      timeout: 15m
