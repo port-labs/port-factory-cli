@@ -245,7 +245,9 @@ permissions:
 
 ## Examples
 
-- [examples/bug-line.yaml](examples/bug-line.yaml) - Full Claude line with workflows, optional GitHub MCP, and Jira intake
+- [examples/bug-line.yaml](examples/bug-line.yaml) - Bug Resolution line: triage, fix, PR review, and gated merge
+- [examples/feature-line.yaml](examples/feature-line.yaml) - Feature Resolution line: triage, approved plan, build, PR review, and gated merge
+- [examples/vulnerability-line.yaml](examples/vulnerability-line.yaml) - Vulnerability Resolution line: triage, patch, PR review, and gated merge
 - [examples/devin-line.yaml](examples/devin-line.yaml) - Minimal Devin line
 - [examples/ux-improvements.yaml](examples/ux-improvements.yaml) - Multi-stage Claude line
 - [examples/blueprints.yaml](examples/blueprints.yaml) - Shared org-wide blueprints
