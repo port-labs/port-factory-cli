@@ -1,8 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { AgentCreateParams } from '@anthropic-ai/sdk/resources/beta/agents/agents';
 import type { EnvironmentCreateParams } from '@anthropic-ai/sdk/resources/beta/environments/environments';
+import { z } from 'zod';
 
 import { claudeStages, stageAgentRef, stageEnvironmentRef } from '../executors/claude/stages.ts';
+import type { PortClient } from '../port/client.ts';
 import { type AgentConfig, type AgentSpec, type EnvironmentSpec, type FactorySpec } from '../spec.ts';
 import { sameUrl } from '../utils/url.ts';
 
@@ -136,13 +138,14 @@ const undeclaredNames = (spec: FactorySpec) => {
 	return { agents, environments };
 };
 
-/** Reads Anthropic only: decides what to create, update or reuse. */
-export const planAnthropic = async (client: Anthropic, spec: FactorySpec, mcpUrl: string): Promise<AnthropicPlan> => {
+/** Pure planning step shared by the Anthropic API path and the Port catalog fallback path. */
+const buildAnthropicPlan = (
+	existingAgents: { id: string; name: string; version?: number }[],
+	existingEnvironments: { id: string; name: string; archived_at: string | null }[],
+	spec: FactorySpec,
+	mcpUrl: string,
+): AnthropicPlan => {
 	const warnings: string[] = [];
-	const [existingAgents, existingEnvironments] = await Promise.all([
-		listAll(client.beta.agents.list()),
-		listAll(client.beta.environments.list()),
-	]);
 	const findAgent = nameIndex(existingAgents, 'agent', warnings);
 	const findEnvironment = nameIndex(
 		existingEnvironments.filter((environment) => environment.archived_at === null),
@@ -195,6 +198,75 @@ export const planAnthropic = async (client: Anthropic, spec: FactorySpec, mcpUrl
 
 	return { environments, agents, warnings };
 };
+
+/** Reads Anthropic only: decides what to create, update or reuse. */
+export const planAnthropic = async (client: Anthropic, spec: FactorySpec, mcpUrl: string): Promise<AnthropicPlan> => {
+	const [existingAgents, existingEnvironments] = await Promise.all([
+		listAll(client.beta.agents.list()),
+		listAll(client.beta.environments.list()),
+	]);
+	return buildAnthropicPlan(existingAgents, existingEnvironments, spec, mcpUrl);
+};
+
+const PortCatalogEntitiesSchema = z.object({
+	entities: z
+		.array(
+			z.object({
+				identifier: z.string(),
+				title: z.string().nullish(),
+				properties: z.record(z.string(), z.unknown()).optional(),
+			}),
+		)
+		.default([]),
+});
+
+const listPortEntities = async (port: PortClient, blueprint: string) => {
+	const { status, body } = await port.request('GET', `/v1/blueprints/${blueprint}/entities`, { allow: [404] });
+	if (status === 404) {
+		return [];
+	}
+	const parsed = PortCatalogEntitiesSchema.safeParse(body);
+	return parsed.success ? parsed.data.entities : [];
+};
+
+const isActiveCatalogEntity = (entity: { properties?: Record<string, unknown> }) =>
+	entity.properties?.archived !== true && !entity.properties?.archivedAt;
+
+/**
+ * Plans against Port's synced `claude_agent` and `claude_environment` entities when ANTHROPIC_API_KEY is not set.
+ * Lets `--dry-run` and reuse-only installs work with Port credentials alone.
+ */
+export const planAnthropicFromPort = async (
+	port: PortClient,
+	spec: FactorySpec,
+	mcpUrl: string,
+): Promise<AnthropicPlan> => {
+	const [agentEntities, envEntities] = await Promise.all([
+		listPortEntities(port, 'claude_agent'),
+		listPortEntities(port, 'claude_environment'),
+	]);
+	const existingAgents = agentEntities.filter(isActiveCatalogEntity).map((entity) => ({
+		id: entity.identifier,
+		name: entity.title ?? entity.identifier,
+		version: typeof entity.properties?.version === 'number' ? entity.properties.version : undefined,
+	}));
+	const existingEnvironments = envEntities.filter(isActiveCatalogEntity).map((entity) => ({
+		id: entity.identifier,
+		name: entity.title ?? entity.identifier,
+		archived_at: null,
+	}));
+	return buildAnthropicPlan(existingAgents, existingEnvironments, spec, mcpUrl);
+};
+
+/** Resource actions in the plan that require calling the Anthropic API to write. */
+export const anthropicWriteActions = (plan: AnthropicPlan): string[] => [
+	...plan.environments
+		.filter((env) => env.action !== 'use-existing' || !env.id)
+		.map((env) => `environment "${env.name}" (${env.action})`),
+	...plan.agents
+		.filter((agent) => agent.action !== 'use-existing' || !agent.id)
+		.map((agent) => `agent "${agent.name}" (${agent.action})`),
+];
 
 /** Writes to Anthropic and returns the id of every agent and environment in the plan. */
 export const applyAnthropic = async (client: Anthropic, plan: AnthropicPlan): Promise<ResolvedIds> => {
