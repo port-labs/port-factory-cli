@@ -6,8 +6,10 @@ import test from 'node:test';
 
 import type Anthropic from '@anthropic-ai/sdk';
 
+import { claudeInstallErrors } from '../executors/claude/install.ts';
+import type { PortClient } from '../port/client.ts';
 import { loadSpec } from '../spec.ts';
-import { applyAnthropic, planAnthropic } from './agents.ts';
+import { applyAnthropic, planAnthropic, planAnthropicFromPort, resolvedIdsFromPlan } from './agents.ts';
 
 const MCP_URL = 'https://mcp.port.io/v1';
 
@@ -132,4 +134,57 @@ test('an existing environment the YAML only references is reused as it is', asyn
 		calls.filter((call) => call.method.startsWith('environments.')).map((call) => [call.method, call.id]),
 		[['environments.update', 'env_declared']],
 	);
+});
+
+const fakePort = (agents: unknown[], environments: unknown[]) =>
+	({
+		request: async (_method: string, path: string) => {
+			if (path === '/v1/blueprints/claude_agent/entities') {
+				return { status: 200, body: { entities: agents } };
+			}
+			if (path === '/v1/blueprints/claude_environment/entities') {
+				return { status: 200, body: { entities: environments } };
+			}
+			return { status: 404, body: {} };
+		},
+	}) as unknown as PortClient;
+
+test('planAnthropicFromPort resolves synced agents and environments without ANTHROPIC_API_KEY', async () => {
+	const port = fakePort(
+		[
+			{ identifier: 'agent_1', title: 'Builder', properties: { archived: false, version: 3 } },
+			{ identifier: 'agent_old', title: 'Builder', properties: { archived: true } },
+		],
+		[
+			{ identifier: 'env_1', title: 'declared-env', properties: { archived: false } },
+			{ identifier: 'env_2', title: 'undeclared-env', properties: { archivedAt: null } },
+			{ identifier: 'env_archived', title: 'undeclared-env', properties: { archivedAt: '2026-01-01T00:00:00Z' } },
+		],
+	);
+	const spec = await lineSpec({});
+
+	const plan = await planAnthropicFromPort(port, spec, MCP_URL);
+	assert.equal(plan.agents.find((a) => a.name === 'Builder')?.action, 'use-existing');
+	assert.equal(plan.agents.find((a) => a.name === 'Builder')?.id, 'agent_1');
+	assert.equal(plan.environments.find((e) => e.name === 'declared-env')?.id, 'env_1');
+	assert.equal(plan.environments.find((e) => e.name === 'undeclared-env')?.id, 'env_2');
+
+	const ids = resolvedIdsFromPlan(plan);
+	assert.equal(ids.agents.get('Builder'), 'agent_1');
+	assert.equal(ids.environments.get('undeclared-env'), 'env_2');
+
+	const installPlan = { anthropicPlan: plan, installationId: 'claude-mngd-agnts', needsInstall: false, actionsProcessingOff: false };
+	assert.deepEqual(claudeInstallErrors(installPlan, undefined, false), []);
+});
+
+test('claudeInstallErrors allows dry-run without ANTHROPIC_API_KEY and blocks writes on real install', async () => {
+	const port = fakePort([], []);
+	const spec = await lineSpec({ agents: { Builder: { description: 'Builds code' } } });
+	const plan = await planAnthropicFromPort(port, spec, MCP_URL);
+	const installPlan = { anthropicPlan: plan, installationId: 'claude-mngd-agnts', needsInstall: false, actionsProcessingOff: false };
+
+	assert.deepEqual(claudeInstallErrors(installPlan, undefined, true), []);
+	const applyErrors = claudeInstallErrors(installPlan, undefined, false);
+	assert.equal(applyErrors.length, 1);
+	assert.match(applyErrors[0], /ANTHROPIC_API_KEY is required/);
 });

@@ -187,10 +187,13 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 	}
 	const lineSpec = spec.line;
 
-	const claudeInstall =
-		claudeConfig !== undefined
-			? await planClaudeInstall(port, spec, claudeConfig, options.installationId ?? spec.integration.installation_id)
-			: undefined;
+	const claudeInstall = await planClaudeInstall(
+		port,
+		spec,
+		config,
+		claudeConfig,
+		options.installationId ?? spec.integration.installation_id,
+	);
 	const anthropicPlan = anthropicPlanOrEmpty(claudeInstall);
 
 	const intake = await planIntake(port, spec);
@@ -227,7 +230,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 		...(intake.plans.length > 0 && checks.missingBlueprints.length === 0 && !(await integrationFiling(port))
 			? [INTEGRATION_FILING_MISSING_MESSAGE]
 			: []),
-		...claudeInstallErrors(claudeInstall),
+		...claudeInstallErrors(claudeInstall, claudeConfig, dryRun),
 		...skills.errors,
 		...accounts.errors,
 		...executorChecks.errors,
@@ -252,7 +255,7 @@ const install = async (file: string, options: { dryRun: boolean; installationId?
 	}
 
 	let ids: IdLookup = { agents: new Map(), environments: new Map() };
-	if (claudeConfig !== undefined && claudeInstall !== undefined) {
+	if (claudeInstall !== undefined) {
 		ids = await applyClaudeTooling(port, claudeConfig, claudeInstall);
 	}
 

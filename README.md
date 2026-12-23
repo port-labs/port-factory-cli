@@ -67,7 +67,7 @@ Run commands with `npx github:port-labs/port-factory-cli <command>` (without clo
 | Variable | Required | Description |
 | --- | --- | --- |
 | `PORT_CLIENT_ID`, `PORT_CLIENT_SECRET` | Yes | Port org admin credentials. |
-| `ANTHROPIC_API_KEY` | For Claude | Needed for `template` and for `install` when YAML uses `agents`, `environments`, or `claude_managed_agent` stages. Not needed for Devin-only or shared files. |
+| `ANTHROPIC_API_KEY` | For Claude writes | Needed for `template` and for `install` when creating/updating Anthropic agents or environments, or installing the Claude integration. Optional for `--dry-run` and installs that only reuse agents/environments already synced to Port. |
 | `PORT_REGION` | No | `eu` (default) or `us`. |
 | `PORT_API_URL`, `PORT_MCP_URL` | No | Override the region's API or MCP URL. |
 | `GITHUB_TOKEN` | No | Fallback GitHub token when installing the Claude integration without a `github` section. |
