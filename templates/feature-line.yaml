@@ -1,8 +1,8 @@
 # Feature Resolution line: triage -> plan (with approval) -> build -> review PR -> wait for PR merge.
-# Replace https://github.com/<org>/<repo> and platform_team with your repository and owning team.
+# Replace https://github.com/<org>/<repo> with your repository.
 # Uncomment `github` below to connect the org's GitHub MCP server and inject git_access_token.
 #
-# Run: npx factory-cli install examples/feature-line.yaml --dry-run
+# Run: npx factory-cli install templates/feature-line.yaml --dry-run
 #
 # github:
 #   token_secret: __GITHUB_OCEAN_<INSTALLATION>_<ORG>_ACCESS_TOKEN
@@ -28,9 +28,8 @@ agents:
 line:
   identifier: feature_resolution
   title: Feature Resolution
-  description: "Feature line in the bug_resolution style: triages a feature request, writes a requirements spec with acceptance criteria for human approval, builds it and opens a pull request, gates merge on human approval in Port, and waits for a person to merge the pull request in GitHub."
+  description: "Default feature resolution line: triages a feature request, writes an implementation plan with acceptance criteria for human approval, builds it and opens a pull request, gates merge on human approval in Port, and waits for a person to merge the pull request in GitHub."
   icon: Sparkles
-  team: [ platform_team ]
   max_running: 10
   limit_mode: hold_new
   stages:
@@ -63,7 +62,6 @@ line:
           type: human_input
           kind: question
           responders:
-            teams: [ platform_team ]
             usersQuery:
               combinator: or
               rules:
@@ -160,7 +158,11 @@ line:
           type: human_input
           kind: approval
           responders:
-            teams: [ platform_team ]
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
           notify:
             email: true
           message: |
@@ -340,7 +342,11 @@ line:
           kind: approval
           on: input
           responders:
-            teams: [ platform_team ]
+            usersQuery:
+              combinator: or
+              rules:
+                - { property: $identifier, operator: =, value: "{{ .workItem.requestedBy }}" }
+                - { property: $identifier, operator: =, value: "{{ .workItem.assignee }}" }
           notify:
             email: true
           message: |

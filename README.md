@@ -243,11 +243,17 @@ permissions:
 - **Frontmatter:** Maps `name`, `description` (1 to 1024 chars), `license`, `compatibility` (max 500 chars), `allowed-tools`, and `metadata`; the markdown body becomes `instructions`. Unmapped keys warn and are skipped.
 - **Apply behavior:** Validates all folders before calling Port, replaces changed entities whole (`merge=false`), and never deletes removed folders. Publish skills before installing lines whose agents reference them.
 
+## Starter templates
+
+Out-of-the-box onboarding lines (replace `https://github.com/<org>/<repo>` and uncomment `github:` to connect GitHub MCP):
+
+- [templates/bug-line.yaml](templates/bug-line.yaml) - Bug Resolution line: triage, fix, PR review, and gated merge
+- [templates/feature-line.yaml](templates/feature-line.yaml) - Feature Resolution line: triage, approved plan, build, PR review, and gated merge
+- [templates/vulnerability-line.yaml](templates/vulnerability-line.yaml) - Vulnerability Resolution line: triage, patch, PR review, and gated merge
+
 ## Examples
 
-- [examples/bug-line.yaml](examples/bug-line.yaml) - Bug Resolution line: triage, fix, PR review, and gated merge
-- [examples/feature-line.yaml](examples/feature-line.yaml) - Feature Resolution line: triage, approved plan, build, PR review, and gated merge
-- [examples/vulnerability-line.yaml](examples/vulnerability-line.yaml) - Vulnerability Resolution line: triage, patch, PR review, and gated merge
+- [examples/bug-line.yaml](examples/bug-line.yaml) - Full Claude line with workflows, optional GitHub MCP, and Jira intake
 - [examples/devin-line.yaml](examples/devin-line.yaml) - Minimal Devin line
 - [examples/ux-improvements.yaml](examples/ux-improvements.yaml) - Multi-stage Claude line
 - [examples/blueprints.yaml](examples/blueprints.yaml) - Shared org-wide blueprints
