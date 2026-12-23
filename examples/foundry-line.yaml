@@ -1,0 +1,21 @@
+# Minimal Software Factory line with an Azure AI Foundry agent stage.
+# Runs use the system software_factory workflow with the Ocean Azure integration (azure).
+#
+line:
+  identifier: foundry_demo
+  title: Foundry demo
+  description: Single Azure AI Foundry stage for running a Software Factory line with the Ocean Azure integration.
+  team: [platform_team]
+  stages:
+    - identifier: implement
+      executor: foundry_managed_agent
+      instructions: |
+        You are running a Port Software Factory stage. Call Port MCP get_work_item first, do the work,
+        then report_work_item with outcome success, needs_info, changes_requested, or failed before you stop.
+      executor_settings:
+        # installation_id: azure  # optional when the org has a single Azure installation
+        project_arm_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/my-rg/providers/Microsoft.CognitiveServices/accounts/my-account/projects/my-project
+        agent_id: my-foundry-agent
+        execution_identity:
+          type: service_account
+          identifier: factory-foundry@serviceaccounts.getport.io

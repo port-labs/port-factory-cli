@@ -1,0 +1,20 @@
+# Minimal Software Factory line with a Factory.ai Droid stage.
+# Runs use the system software_factory workflow with the Ocean Factory.ai integration (factory-ai).
+# Note: configure Port MCP in Factory.ai for the Droid so it can call get_work_item and report_work_item.
+#
+line:
+  identifier: factory_ai_demo
+  title: Factory.ai demo
+  description: Single Factory.ai stage for running a Software Factory line with the Ocean Factory.ai integration.
+  team: [platform_team]
+  stages:
+    - identifier: implement
+      executor: factory_ai_managed_agent
+      instructions: |
+        You are running a Port Software Factory stage. Call Port MCP get_work_item first, do the work,
+        then report_work_item with outcome success, needs_info, changes_requested, or failed before you stop.
+      executor_settings:
+        # installation_id: factory-ai  # optional when the org has a single Factory.ai installation
+        environment_id: env_your_factory_ai_environment
+        # Or target an existing computer instead of environment_id (set only one):
+        # computer_id: comp_your_factory_ai_computer

@@ -1,13 +1,22 @@
 import type { FactorySpec, IdLookup, StageSpec } from '../spec.ts';
 import { stagesByExecutor } from '../spec.ts';
 import { CLAUDE_EXECUTOR_HANDLER } from './claude/handler.ts';
+import { CURSOR_EXECUTOR_HANDLER } from './cursor/handler.ts';
 import { type ExecutorHandler, type ExecutorPreflightContext, type PreflightResult } from './base.ts';
 import { DEVIN_EXECUTOR_HANDLER } from './devin/handler.ts';
+import { FACTORY_AI_EXECUTOR_HANDLER } from './factoryAi/handler.ts';
+import { FOUNDRY_EXECUTOR_HANDLER } from './foundry/handler.ts';
 
 export { ExecutorHandler, type ExecutorPreflightContext, type PreflightResult } from './base.ts';
 export { executorSpecErrors } from './validateSpec.ts';
 
-export const EXECUTOR_HANDLERS: ExecutorHandler[] = [CLAUDE_EXECUTOR_HANDLER, DEVIN_EXECUTOR_HANDLER];
+export const EXECUTOR_HANDLERS: ExecutorHandler[] = [
+	CLAUDE_EXECUTOR_HANDLER,
+	DEVIN_EXECUTOR_HANDLER,
+	CURSOR_EXECUTOR_HANDLER,
+	FOUNDRY_EXECUTOR_HANDLER,
+	FACTORY_AI_EXECUTOR_HANDLER,
+];
 
 export const buildLineStage = (
 	stage: StageSpec,

@@ -1,0 +1,22 @@
+# Minimal Software Factory line with a Cursor Cloud Agents stage.
+# Runs use the system software_factory workflow with the Ocean Cursor Cloud Agents integration (cursor-cloud-agents).
+#
+line:
+  identifier: cursor_demo
+  title: Cursor demo
+  description: Single Cursor stage for running a Software Factory line with the Cursor Cloud Agents integration.
+  team: [platform_team]
+  stages:
+    - identifier: implement
+      executor: cursor_managed_agent
+      instructions: |
+        You are running a Port Software Factory stage. Call Port MCP get_work_item first, implement the change,
+        then report_work_item with outcome success, needs_info, changes_requested, or failed before you stop.
+      executor_settings:
+        # installation_id: cursor-cloud-agents  # optional when the org has a single Cursor installation
+        repository: https://github.com/your-org/your-repo
+        ref: main
+        autoCreatePr: true
+        execution_identity:
+          type: service_account
+          identifier: factory-cursor@serviceaccounts.getport.io
